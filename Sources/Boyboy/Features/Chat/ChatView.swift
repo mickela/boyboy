@@ -413,6 +413,36 @@ public struct ChatView: View {
                     .buttonStyle(.plain)
                     .help(webEnabled ? "Web search enabled (click to disable)" : "Enable live web search for this chat")
 
+                    // One-click Local Agent toggle (filesystem + shell tools)
+                    let agentEnabled = !conversation.enabledToolNames.intersection(ToolRegistry.agentToolNames).isEmpty
+                    Button {
+                        var tools = conversation.enabledToolNames
+                        if agentEnabled {
+                            tools.subtract(ToolRegistry.agentToolNames)
+                        } else {
+                            tools.formUnion(ToolRegistry.agentToolNames)
+                        }
+                        conversation.enabledToolNames = tools
+                        try? modelContext.save()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "wrench.and.screwdriver")
+                                .font(.system(size: 11))
+                            Text("Agent")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            agentEnabled ? Color.purple.opacity(0.18) : Color.primary.opacity(0.06),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(agentEnabled ? Color.purple : Color.secondary)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(agentEnabled ? "Local Mac agent tools enabled (click to disable)" : "Enable local filesystem & shell agent tools")
+
                     Spacer()
 
                     if conversation.jsonMode {

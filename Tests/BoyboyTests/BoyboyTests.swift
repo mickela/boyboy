@@ -259,4 +259,44 @@ struct BoyboyTests {
         #expect(!selective.allows(.messageAnswered))
         #expect(selective.allows(.taskCompleted))
     }
+
+    @Test("ToolRegistry list_directory, find_files, and write_file work with spaces in filenames")
+    func toolRegistryAgentTools() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("boyboy-agent-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let ctx = ToolExecutionContext(projectFolderPath: tmpDir.path)
+
+        let writeResult = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(
+                name: "write_file",
+                arguments: [
+                    "path": .string("\(tmpDir.path)/AppIcon.appiconset/Contents.json"),
+                    "content": .string("{\"images\":[]}")
+                ]
+            )),
+            context: ctx
+        )
+        #expect(writeResult.contains("Successfully wrote"))
+
+        let listResult = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(
+                name: "list_directory",
+                arguments: ["path": .string(tmpDir.path)]
+            )),
+            context: ctx
+        )
+        #expect(listResult.contains("AppIcon.appiconset"))
+
+        let findResult = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(
+                name: "find_files",
+                arguments: ["query": .string("Contents.json"), "directory": .string(tmpDir.path)]
+            )),
+            context: ctx
+        )
+        #expect(findResult.contains("AppIcon.appiconset/Contents.json"))
+    }
 }

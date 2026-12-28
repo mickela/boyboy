@@ -450,10 +450,36 @@ public final class AppState {
         var payloads: [OllamaChatMessagePayload] = []
 
         var effectiveSystem = conversation.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        if conversation.enabledToolNames.contains("web_search") {
+        let enabledTools = conversation.enabledToolNames
+
+        if enabledTools.contains("web_search") {
             let webHint = "You have access to the `web_search` and `fetch_url` tools. Whenever the user asks about current events, recent information, specific websites, people, companies, or anything you are not 100% certain about, call `web_search` first instead of guessing or saying you don't know. Use `fetch_url` if you need full details from a result URL."
             effectiveSystem = effectiveSystem.isEmpty ? webHint : (effectiveSystem + "\n\n" + webHint)
         }
+
+        let hasLocalAgentTools = !enabledTools.intersection(ToolRegistry.agentToolNames).isEmpty
+        if hasLocalAgentTools {
+            let homeDir = FileManager.default.homeDirectoryForCurrentUser.path
+            let projectDir = conversation.project?.folderPath ?? "(none linked)"
+            let agentHint = """
+            You are a capable local macOS agent with filesystem and shell tools.
+            Environment:
+            - OS: macOS (zsh)
+            - Home directory: \(homeDir)
+            - Downloads directory: \(homeDir)/Downloads
+            - Documents directory: \(homeDir)/Documents
+            - Linked project folder: \(projectDir)
+
+            Rules for executing tasks reliably:
+            1. ALWAYS discover exact paths first using `list_directory` or `find_files` before running `run_shell`. Never guess relative paths.
+            2. In `run_shell`, ALWAYS quote paths with spaces using double quotes WITHOUT backslashes inside quotes (correct: `unzip "\(homeDir)/Downloads/Untitled Design.zip" -d /tmp/out`; WRONG: `"./Untitled\\ Design.zip"`).
+            3. Prefer `write_file` over shell `echo`/`cat` for creating JSON, config, or source files.
+            4. If a command or tool fails, read the error and `Working directory`, inspect the actual files, fix your path/command, and retry until the task succeeds.
+            5. For macOS/SwiftUI app icons, locate `Assets.xcassets`, inspect its contents, create `AppIcon.appiconset` with valid `Contents.json` and PNG icon files (using `sips` if resizing is helpful), and verify the final directory contents before finishing.
+            """
+            effectiveSystem = effectiveSystem.isEmpty ? agentHint : (effectiveSystem + "\n\n" + agentHint)
+        }
+
         if !effectiveSystem.isEmpty {
             payloads.append(OllamaChatMessagePayload(role: "system", content: effectiveSystem))
         }
@@ -487,7 +513,6 @@ public final class AppState {
         let queryText = userMessage.content
         let projectForRAG = conversation.project
         let embeddingModelForRAG = defaultEmbeddingModel
-        let enabledTools = conversation.enabledToolNames
         let toolDefs = ToolRegistry.definitions(for: enabledTools)
         let toolExecContext = ToolExecutionContext(projectFolderPath: conversation.project?.folderPath)
         let startingParentID = userMessage.id
@@ -535,7 +560,7 @@ public final class AppState {
                 self.lastRetrievedChunksByConversation[convID] = []
             }
 
-            let maxAgentSteps = toolDefs.isEmpty ? 1 : 8
+            let maxAgentSteps = toolDefs.isEmpty ? 1 : 16
             for _ in 0..<maxAgentSteps {
                 if Task.isCancelled { break }
 

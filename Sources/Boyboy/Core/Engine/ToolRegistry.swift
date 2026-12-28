@@ -38,17 +38,65 @@ public struct PendingToolApproval: Identifiable, Sendable {
 }
 
 public enum ToolRegistry {
+    public static let agentToolNames: Set<String> = [
+        "list_directory",
+        "find_files",
+        "read_file",
+        "search_files",
+        "write_file",
+        "run_shell"
+    ]
+
     public static let allTools: [BoyboyToolDescriptor] = [
+        BoyboyToolDescriptor(
+            name: "list_directory",
+            displayName: "List Directory",
+            iconName: "folder",
+            summary: "Lists files and folders in any directory (supports ~, ~/Downloads, or relative project paths).",
+            requiresApproval: false,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "list_directory",
+                    description: "List files and subdirectories in a folder on macOS. Supports absolute paths, ~ paths (like ~/Downloads or ~/Documents), or paths relative to the linked project folder.",
+                    parameters: .init(
+                        properties: [
+                            "path": .init(type: "string", description: "Directory path to list (e.g. '~/Downloads', '/Users/mac/Documents/projects', or '.' for project root).")
+                        ],
+                        required: ["path"]
+                    )
+                )
+            )
+        ),
+        BoyboyToolDescriptor(
+            name: "find_files",
+            displayName: "Find Files / Folders",
+            iconName: "doc.text.magnifyingglass",
+            summary: "Finds files or folders by name inside a directory (e.g. find a project folder or zip file).",
+            requiresApproval: false,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "find_files",
+                    description: "Recursively search for files or folders whose name contains a case-insensitive query inside a base directory (e.g. '~/Documents', '~/Downloads', or project root).",
+                    parameters: .init(
+                        properties: [
+                            "query": .init(type: "string", description: "Filename or folder name substring to search for (e.g. 'boyboy', 'Assets.xcassets', 'Untitled Design.zip')."),
+                            "directory": .init(type: "string", description: "Base directory to search in (defaults to user home or project folder). Supports ~ paths like '~/Documents'.")
+                        ],
+                        required: ["query"]
+                    )
+                )
+            )
+        ),
         BoyboyToolDescriptor(
             name: "list_project_files",
             displayName: "List Project Files",
-            iconName: "folder",
-            summary: "Lists files inside the project's linked folder.",
+            iconName: "folder.badge.gearshape",
+            summary: "Lists indexable files inside the project's linked folder.",
             requiresApproval: false,
             definition: OllamaToolDefinition(
                 function: .init(
                     name: "list_project_files",
-                    description: "List files in the current project's linked folder or a relative subdirectory.",
+                    description: "List readable source/document files in the current project's linked folder or a relative subdirectory.",
                     parameters: .init(
                         properties: [
                             "subpath": .init(type: "string", description: "Optional relative subdirectory path inside the project folder.")
@@ -60,17 +108,17 @@ public enum ToolRegistry {
         ),
         BoyboyToolDescriptor(
             name: "read_file",
-            displayName: "Read Project File",
+            displayName: "Read File",
             iconName: "doc.text",
-            summary: "Reads a text, Markdown, code, or PDF file inside the project folder.",
+            summary: "Reads a text, Markdown, code, JSON, or PDF file (supports ~, absolute, or project-relative paths).",
             requiresApproval: false,
             definition: OllamaToolDefinition(
                 function: .init(
                     name: "read_file",
-                    description: "Read the contents of a file inside the current project's linked folder.",
+                    description: "Read the text contents of a file on macOS (supports absolute paths, ~ paths, or paths relative to the linked project folder).",
                     parameters: .init(
                         properties: [
-                            "path": .init(type: "string", description: "Relative file path inside the project folder.")
+                            "path": .init(type: "string", description: "Path to the file to read.")
                         ],
                         required: ["path"]
                     )
@@ -81,17 +129,38 @@ public enum ToolRegistry {
             name: "search_files",
             displayName: "Search Project Files",
             iconName: "magnifyingglass",
-            summary: "Searches for a text query across files in the project folder.",
+            summary: "Searches for a text query inside files in the project folder.",
             requiresApproval: false,
             definition: OllamaToolDefinition(
                 function: .init(
                     name: "search_files",
-                    description: "Search for a case-insensitive text substring across files in the current project folder.",
+                    description: "Search for a case-insensitive text substring across files in the current project folder or a specified directory.",
                     parameters: .init(
                         properties: [
-                            "query": .init(type: "string", description: "Text substring to search for.")
+                            "query": .init(type: "string", description: "Text substring to search for."),
+                            "directory": .init(type: "string", description: "Optional directory path to search in (defaults to linked project folder).")
                         ],
                         required: ["query"]
+                    )
+                )
+            )
+        ),
+        BoyboyToolDescriptor(
+            name: "write_file",
+            displayName: "Write File",
+            iconName: "square.and.pencil",
+            summary: "Creates or overwrites a text/JSON/code file (asks for your approval first).",
+            requiresApproval: true,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "write_file",
+                    description: "Create or overwrite a text file (creating parent directories automatically). Requires user approval before writing.",
+                    parameters: .init(
+                        properties: [
+                            "path": .init(type: "string", description: "Full or ~ path of the file to write (e.g. '~/Documents/projects/boyboy/boyboy/Assets.xcassets/AppIcon.appiconset/Contents.json')."),
+                            "content": .init(type: "string", description: "The full text content to write into the file.")
+                        ],
+                        required: ["path", "content"]
                     )
                 )
             )
@@ -138,15 +207,16 @@ public enum ToolRegistry {
             name: "run_shell",
             displayName: "Run Shell Command",
             iconName: "terminal",
-            summary: "Runs a zsh command in the project folder (asks for your approval first).",
+            summary: "Runs a zsh command on macOS (asks for your approval first).",
             requiresApproval: true,
             definition: OllamaToolDefinition(
                 function: .init(
                     name: "run_shell",
-                    description: "Run a shell command in zsh inside the project directory. Requires user approval before execution.",
+                    description: "Run a zsh shell command on macOS (e.g., unzip, cp, sips, git, swift). Always quote paths with spaces properly (do NOT put backslashes inside double quotes). Requires user approval.",
                     parameters: .init(
                         properties: [
-                            "command": .init(type: "string", description: "The zsh command line to run.")
+                            "command": .init(type: "string", description: "The zsh command line to execute."),
+                            "working_directory": .init(type: "string", description: "Optional working directory path (supports ~). Defaults to linked project folder or home directory.")
                         ],
                         required: ["command"]
                     )
@@ -173,32 +243,70 @@ public enum ToolRegistry {
         let args = call.function.arguments
 
         switch name {
+        case "list_directory":
+            return executeListDirectory(path: args["path"]?.stringValue ?? ".", context: context)
+        case "find_files":
+            return executeFindFiles(
+                query: args["query"]?.stringValue ?? "",
+                directory: args["directory"]?.stringValue,
+                context: context
+            )
         case "list_project_files":
             return executeListFiles(subpath: args["subpath"]?.stringValue, context: context)
         case "read_file":
-            return executeReadFile(relativePath: args["path"]?.stringValue ?? "", context: context)
+            return executeReadFile(path: args["path"]?.stringValue ?? "", context: context)
         case "search_files":
-            return executeSearchFiles(query: args["query"]?.stringValue ?? "", context: context)
+            return executeSearchFiles(
+                query: args["query"]?.stringValue ?? "",
+                directory: args["directory"]?.stringValue,
+                context: context
+            )
+        case "write_file":
+            return executeWriteFile(
+                path: args["path"]?.stringValue ?? "",
+                content: args["content"]?.stringValue ?? "",
+                context: context
+            )
         case "web_search":
             return await executeWebSearch(query: args["query"]?.stringValue ?? "")
         case "fetch_url":
             return await executeFetchURL(urlString: args["url"]?.stringValue ?? "")
         case "run_shell":
-            return await executeShell(command: args["command"]?.stringValue ?? "", context: context)
+            return await executeShell(
+                command: args["command"]?.stringValue ?? "",
+                workingDirectory: args["working_directory"]?.stringValue,
+                context: context
+            )
         default:
             return "Error: Unknown tool '\(name)'."
         }
     }
 
-    // MARK: - Tool Implementations
+    // MARK: - Path Resolution Helpers
 
     private struct ToolPathError: Error {
         let message: String
     }
 
+    /// Resolves `~`, absolute paths, or paths relative to the project folder (or user home if unlinked).
+    public static func resolveFlexibleURL(_ rawPath: String, context: ToolExecutionContext) -> URL {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        if expanded.hasPrefix("/") {
+            return URL(fileURLWithPath: expanded).standardizedFileURL
+        }
+        let basePath = (context.projectFolderPath?.isEmpty == false)
+            ? context.projectFolderPath!
+            : FileManager.default.homeDirectoryForCurrentUser.path
+        return URL(fileURLWithPath: basePath)
+            .appendingPathComponent(expanded)
+            .standardizedFileURL
+    }
+
+    /// Strict project-scoped path resolution for project-only tools.
     private static func resolveSafeProjectURL(relativePath: String?, context: ToolExecutionContext) -> Result<URL, ToolPathError> {
         guard let rootPath = context.projectFolderPath, !rootPath.isEmpty else {
-            return .failure(ToolPathError(message: "Error: No local folder is linked to this project. Link a folder in the Knowledge tab first."))
+            return .failure(ToolPathError(message: "Error: No local folder is linked to this project. Link a folder in the Knowledge tab or use list_directory/find_files with a full or ~ path."))
         }
         let rootURL = URL(fileURLWithPath: rootPath).standardizedFileURL
         guard let relativePath, !relativePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -209,6 +317,109 @@ public enum ToolRegistry {
             return .failure(ToolPathError(message: "Error: Path '\(relativePath)' escapes the linked project folder."))
         }
         return .success(candidate)
+    }
+
+    // MARK: - Filesystem Tools
+
+    private static func executeListDirectory(path: String, context: ToolExecutionContext) -> String {
+        let url = resolveFlexibleURL(path, context: context)
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else {
+            return "Error: Directory does not exist at '\(url.path)'."
+        }
+        guard isDir.boolValue else {
+            return "Error: '\(url.path)' is a file, not a directory."
+        }
+
+        do {
+            let items = try fm.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey],
+                options: [.skipsHiddenFiles]
+            )
+            .sorted { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }
+
+            if items.isEmpty {
+                return "Directory '\(url.path)' is empty."
+            }
+
+            var lines: [String] = ["Contents of \(url.path):"]
+            for item in items.prefix(150) {
+                let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+                if values?.isDirectory == true {
+                    lines.append("  [DIR]  \(item.lastPathComponent)/")
+                } else {
+                    let size = ByteCountFormatter.string(fromByteCount: Int64(values?.fileSize ?? 0), countStyle: .file)
+                    lines.append("  [FILE] \(item.lastPathComponent) (\(size))")
+                }
+            }
+            if items.count > 150 {
+                lines.append("... (\(items.count - 150) more items omitted)")
+            }
+            return lines.joined(separator: "\n")
+        } catch {
+            return "Error listing '\(url.path)': \(error.localizedDescription)"
+        }
+    }
+
+    private static func executeFindFiles(query: String, directory: String?, context: ToolExecutionContext) -> String {
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedQuery.isEmpty else { return "Error: Missing required argument 'query'." }
+
+        let baseURL: URL
+        if let directory, !directory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            baseURL = resolveFlexibleURL(directory, context: context)
+        } else if let projectPath = context.projectFolderPath, !projectPath.isEmpty {
+            baseURL = URL(fileURLWithPath: projectPath).standardizedFileURL
+        } else {
+            baseURL = FileManager.default.homeDirectoryForCurrentUser
+        }
+
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: baseURL.path) else {
+            return "Error: Search directory does not exist at '\(baseURL.path)'."
+        }
+
+        let skipDirs: Set<String> = [
+            ".git", ".build", ".swiftpm", "node_modules", "DerivedData", "Library",
+            "Pods", ".Trash", ".cache", ".npm", ".cargo", "Applications", "Movies", "Music", "Pictures"
+        ]
+
+        guard let enumerator = fm.enumerator(
+            at: baseURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else {
+            return "Error: Could not enumerate '\(baseURL.path)'."
+        }
+
+        let lowerQuery = trimmedQuery.lowercased()
+        var matches: [String] = []
+        var scanned = 0
+        let maxScanned = 15_000
+
+        while let item = enumerator.nextObject() as? URL {
+            scanned += 1
+            if scanned > maxScanned { break }
+
+            let name = item.lastPathComponent
+            let isDir = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+
+            if name.lowercased().contains(lowerQuery) {
+                matches.append(isDir ? "[DIR]  \(item.path)" : "[FILE] \(item.path)")
+                if matches.count >= 40 { break }
+            }
+
+            if isDir && skipDirs.contains(name) {
+                enumerator.skipDescendants()
+            }
+        }
+
+        if matches.isEmpty {
+            return "No files or folders matching '\(trimmedQuery)' found under \(baseURL.path)."
+        }
+        return "Found \(matches.count) match(es) under \(baseURL.path):\n" + matches.joined(separator: "\n")
     }
 
     private static func executeListFiles(subpath: String?, context: ToolExecutionContext) -> String {
@@ -233,60 +444,95 @@ public enum ToolRegistry {
         }
     }
 
-    private static func executeReadFile(relativePath: String, context: ToolExecutionContext) -> String {
-        guard !relativePath.isEmpty else { return "Error: Missing required argument 'path'." }
-        switch resolveSafeProjectURL(relativePath: relativePath, context: context) {
-        case .failure(let err):
-            return err.message
-        case .success(let fileURL):
-            guard FileManager.default.fileExists(atPath: fileURL.path) else {
-                return "Error: File not found at '\(relativePath)'."
+    private static func executeReadFile(path: String, context: ToolExecutionContext) -> String {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Error: Missing required argument 'path'." }
+
+        let fileURL: URL
+        if trimmed.hasPrefix("/") || trimmed.hasPrefix("~") {
+            fileURL = resolveFlexibleURL(trimmed, context: context)
+        } else {
+            switch resolveSafeProjectURL(relativePath: trimmed, context: context) {
+            case .failure(let err):
+                return err.message
+            case .success(let url):
+                fileURL = url
             }
-            guard let text = DocumentExtractor.extractText(from: fileURL) else {
-                return "Error: Could not read text from '\(relativePath)'."
-            }
-            let limit = 20_000
-            if text.count > limit {
-                return String(text.prefix(limit)) + "\n\n[Truncated at \(limit) characters]"
-            }
-            return text
+        }
+
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return "Error: File not found at '\(fileURL.path)'."
+        }
+        guard let text = DocumentExtractor.extractText(from: fileURL) else {
+            return "Error: Could not read text from '\(fileURL.path)'."
+        }
+        let limit = 20_000
+        if text.count > limit {
+            return String(text.prefix(limit)) + "\n\n[Truncated at \(limit) characters]"
+        }
+        return text
+    }
+
+    private static func executeWriteFile(path: String, content: String, context: ToolExecutionContext) -> String {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Error: Missing required argument 'path'." }
+        let fileURL = resolveFlexibleURL(trimmed, context: context)
+        do {
+            try FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try content.write(to: fileURL, atomically: true, encoding: .utf8)
+            return "Successfully wrote \(content.count) characters to \(fileURL.path)"
+        } catch {
+            return "Error writing file '\(fileURL.path)': \(error.localizedDescription)"
         }
     }
 
-    private static func executeSearchFiles(query: String, context: ToolExecutionContext) -> String {
+    private static func executeSearchFiles(query: String, directory: String?, context: ToolExecutionContext) -> String {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "Error: Missing required argument 'query'." }
-        switch resolveSafeProjectURL(relativePath: nil, context: context) {
-        case .failure(let err):
-            return err.message
-        case .success(let rootURL):
-            let files = DocumentExtractor.discoverIndexableFiles(in: rootURL)
-            let rootPath = rootURL.path
-            var matches: [String] = []
-            let lowerQuery = trimmed.lowercased()
 
-            for file in files {
-                guard let content = DocumentExtractor.extractText(from: file) else { continue }
-                let relPath = file.path.hasPrefix(rootPath + "/")
-                    ? String(file.path.dropFirst(rootPath.count + 1))
-                    : file.lastPathComponent
-
-                let lines = content.components(separatedBy: .newlines)
-                for (index, line) in lines.enumerated() {
-                    if line.lowercased().contains(lowerQuery) {
-                        matches.append("\(relPath):\(index + 1): \(line.trimmingCharacters(in: .whitespaces))")
-                        if matches.count >= 40 { break }
-                    }
-                }
-                if matches.count >= 40 { break }
+        let rootURL: URL
+        if let directory, !directory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            rootURL = resolveFlexibleURL(directory, context: context)
+        } else {
+            switch resolveSafeProjectURL(relativePath: nil, context: context) {
+            case .failure(let err):
+                return err.message
+            case .success(let url):
+                rootURL = url
             }
-
-            if matches.isEmpty {
-                return "No matches found for '\(trimmed)'."
-            }
-            return matches.joined(separator: "\n")
         }
+
+        let files = DocumentExtractor.discoverIndexableFiles(in: rootURL)
+        let rootPath = rootURL.path
+        var matches: [String] = []
+        let lowerQuery = trimmed.lowercased()
+
+        for file in files {
+            guard let content = DocumentExtractor.extractText(from: file) else { continue }
+            let relPath = file.path.hasPrefix(rootPath + "/")
+                ? String(file.path.dropFirst(rootPath.count + 1))
+                : file.lastPathComponent
+
+            let lines = content.components(separatedBy: .newlines)
+            for (index, line) in lines.enumerated() {
+                if line.lowercased().contains(lowerQuery) {
+                    matches.append("\(relPath):\(index + 1): \(line.trimmingCharacters(in: .whitespaces))")
+                    if matches.count >= 40 { break }
+                }
+            }
+            if matches.count >= 40 { break }
+        }
+
+        if matches.isEmpty {
+            return "No matches found for '\(trimmed)' in \(rootURL.path)."
+        }
+        return matches.joined(separator: "\n")
     }
+
+    // MARK: - Web Tools
 
     private static func executeWebSearch(query: String) async -> String {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -320,7 +566,6 @@ public enum ToolRegistry {
                 return lines.joined(separator: "\n")
             }
 
-            // Fallback to Wikipedia OpenSearch if DuckDuckGo returned no HTML results
             if let wikiResult = await executeWikipediaFallback(query: trimmed) {
                 return wikiResult
             }
@@ -341,7 +586,6 @@ public enum ToolRegistry {
         let nsHTML = html as NSString
         let fullRange = NSRange(location: 0, length: nsHTML.length)
 
-        // Match result anchor tags: <a ... class="result__a" href="...">Title</a>
         let linkPattern = #"<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>"#
         let snippetPattern = #"<(?:a|div|span)[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)</(?:a|div|span)>"#
 
@@ -440,7 +684,6 @@ public enum ToolRegistry {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             var text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
 
-            // Lightly strip HTML tags for readability if HTML
             if text.lowercased().contains("<html") || text.lowercased().contains("<body") {
                 text = text.replacingOccurrences(of: "<script[\\s\\S]*?</script>", with: " ", options: .regularExpression)
                 text = text.replacingOccurrences(of: "<style[\\s\\S]*?</style>", with: " ", options: .regularExpression)
@@ -458,19 +701,31 @@ public enum ToolRegistry {
         }
     }
 
-    private static func executeShell(command: String, context: ToolExecutionContext) async -> String {
+    // MARK: - Shell Tool
+
+    private static func executeShell(
+        command: String,
+        workingDirectory: String?,
+        context: ToolExecutionContext
+    ) async -> String {
         let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "Error: Empty shell command." }
+
+        let cwdURL: URL
+        if let workingDirectory, !workingDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            cwdURL = resolveFlexibleURL(workingDirectory, context: context)
+        } else if let folder = context.projectFolderPath, !folder.isEmpty {
+            cwdURL = URL(fileURLWithPath: folder).standardizedFileURL
+        } else {
+            cwdURL = FileManager.default.homeDirectoryForCurrentUser
+        }
 
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-                process.arguments = ["-c", trimmed]
-
-                if let folder = context.projectFolderPath, !folder.isEmpty {
-                    process.currentDirectoryURL = URL(fileURLWithPath: folder)
-                }
+                process.arguments = ["-l", "-c", trimmed]
+                process.currentDirectoryURL = cwdURL
 
                 let pipe = Pipe()
                 process.standardOutput = pipe
@@ -486,9 +741,9 @@ public enum ToolRegistry {
                         output = String(output.prefix(limit)) + "\n\n[Truncated at \(limit) characters]"
                     }
                     let exitCode = process.terminationStatus
-                    continuation.resume(returning: "Exit code: \(exitCode)\n\(output)")
+                    continuation.resume(returning: "Working directory: \(cwdURL.path)\nExit code: \(exitCode)\n\(output)")
                 } catch {
-                    continuation.resume(returning: "Error running shell command: \(error.localizedDescription)")
+                    continuation.resume(returning: "Working directory: \(cwdURL.path)\nError running shell command: \(error.localizedDescription)")
                 }
             }
         }
