@@ -1,0 +1,189 @@
+import AppKit
+import SwiftData
+import SwiftUI
+
+@main
+public struct BoyboyApp: App {
+    @State private var appState = AppState()
+    @State private var scheduler = AutomationScheduler()
+
+    private let modelContainer: ModelContainer
+
+    public init() {
+        do {
+            self.modelContainer = try DatabaseStore.makeContainer()
+        } catch {
+            fatalError("Failed to initialize Boyboy SQLite database: \(error)")
+        }
+
+        // Ensure macOS brings the window to front when launched from CLI or .app
+        NSApplication.shared.setActivationPolicy(.regular)
+    }
+
+    public var body: some Scene {
+        WindowGroup("Boyboy") {
+            RootContentView()
+                .environment(appState)
+                .environment(scheduler)
+                .modelContainer(modelContainer)
+                .preferredColorScheme(appState.appearance.colorScheme)
+                .frame(minWidth: 960, minHeight: 620)
+                .task {
+                    DatabaseStore.seedDefaultsIfNeeded(context: modelContainer.mainContext)
+                    await appState.refreshOllama()
+                    scheduler.start(modelContainer: modelContainer, ollamaClient: appState.ollamaClient)
+                }
+        }
+        .windowStyle(.titleBar)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Conversation") {
+                    appState.createConversation(context: modelContainer.mainContext)
+                }
+                .keyboardShortcut("n", modifiers: .command)
+            }
+
+            CommandGroup(after: .sidebar) {
+                Button("Toggle Developer Inspector") {
+                    appState.showInspector.toggle()
+                }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+
+                Button("Toggle Compare Playground") {
+                    appState.isCompareMode.toggle()
+                }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+            }
+        }
+
+        MenuBarExtra("Boyboy", systemImage: "sparkles") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Boyboy • Local Ollama")
+                    .font(.headline)
+                Text(appState.connectionStatus.isConnected ? "Connected (\(appState.installedModels.count) models)" : "Ollama Offline")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Divider()
+                Button("New Conversation") {
+                    appState.createConversation(context: modelContainer.mainContext)
+                    NSApplication.shared.activate(ignoringOtherApps: true)
+                }
+                Button("Open Boyboy") {
+                    NSApplication.shared.activate(ignoringOtherApps: true)
+                }
+                Divider()
+                Button("Quit Boyboy") {
+                    NSApplication.shared.terminate(nil)
+                }
+            }
+            .padding(8)
+        }
+    }
+}
+
+private struct RootContentView: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.modelContext) private var modelContext
+
+    @Query(sort: \Conversation.updatedAt, order: .reverse) private var conversations: [Conversation]
+
+    private var selectedConversation: Conversation? {
+        if let id = appState.selectedConversationID {
+            return conversations.first(where: { $0.id == id })
+        }
+        return conversations.first
+    }
+
+    var body: some View {
+        @Bindable var state = appState
+
+        NavigationSplitView {
+            SidebarView()
+                .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 320)
+        } detail: {
+            ZStack(alignment: .top) {
+                detailContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if let errorText = appState.activeErrorBanner {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.yellow)
+                        Text(errorText)
+                            .font(.caption)
+                            .lineLimit(2)
+                        Spacer()
+                        Button("Dismiss") {
+                            appState.activeErrorBanner = nil
+                        }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color.orange.opacity(0.4), lineWidth: 1)
+                    )
+                    .padding(16)
+                    .frame(maxWidth: 520)
+                }
+            }
+            .inspector(isPresented: $state.showInspector) {
+                if let conv = selectedConversation, appState.selectedSection == .chat {
+                    InspectorView(conversation: conv)
+                } else {
+                    ContentUnavailableView(
+                        "Inspector",
+                        systemImage: "sidebar.right",
+                        description: Text("Select a conversation to inspect parameters and API logs.")
+                    )
+                }
+            }
+        }
+        .onAppear {
+            if appState.selectedConversationID == nil, let first = conversations.first {
+                appState.selectedConversationID = first.id
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var detailContent: some View {
+        switch appState.selectedSection {
+        case .chat:
+            if let conv = selectedConversation {
+                ChatView(conversation: conv)
+            } else {
+                VStack(spacing: 16) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 40))
+                        .foregroundStyle(.secondary)
+                    Text("Welcome to Boyboy")
+                        .font(.title2.weight(.semibold))
+                    Text("Your native macOS workspace, playground, and automation hub for Ollama.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        appState.createConversation(context: modelContext)
+                    } label: {
+                        Label("Start New Conversation", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        case .automations:
+            AutomationsView()
+        case .models:
+            ModelsView()
+        case .presets:
+            PresetsView()
+        case .settings:
+            SettingsView()
+        }
+    }
+}
