@@ -289,7 +289,7 @@ private struct CodeBlockView: View {
             .background(Color.primary.opacity(0.06))
 
             ScrollView(.horizontal, showsIndicators: true) {
-                Text(code)
+                Text(CodeSyntaxHighlighter.highlight(code: code, language: language))
                     .font(.system(size: 12.5, design: .monospaced))
                     .lineSpacing(5)
                     .padding(12)

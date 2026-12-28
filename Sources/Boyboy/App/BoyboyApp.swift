@@ -6,6 +6,8 @@ import SwiftUI
 public struct BoyboyApp: App {
     @State private var appState = AppState()
     @State private var scheduler = AutomationScheduler()
+    @State private var hotKeyManager = GlobalHotKeyManager()
+    @State private var quickLauncher = QuickLauncherController()
 
     private let modelContainer: ModelContainer
 
@@ -30,8 +32,23 @@ public struct BoyboyApp: App {
                 .frame(minWidth: 960, minHeight: 620)
                 .task {
                     DatabaseStore.seedDefaultsIfNeeded(context: modelContainer.mainContext)
+                    quickLauncher.configure(appState: appState, modelContainer: modelContainer)
+                    if appState.quickLauncherEnabled {
+                        hotKeyManager.registerOptionSpace {
+                            quickLauncher.toggle()
+                        }
+                    }
                     await appState.refreshOllama()
                     scheduler.start(modelContainer: modelContainer, ollamaClient: appState.ollamaClient)
+                }
+                .onChange(of: appState.quickLauncherEnabled) { _, enabled in
+                    if enabled {
+                        hotKeyManager.registerOptionSpace {
+                            quickLauncher.toggle()
+                        }
+                    } else {
+                        hotKeyManager.unregister()
+                    }
                 }
         }
         .windowStyle(.titleBar)
@@ -54,6 +71,11 @@ public struct BoyboyApp: App {
                     appState.isCompareMode.toggle()
                 }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
+
+                Button("Quick Ask Launcher") {
+                    quickLauncher.toggle()
+                }
+                .keyboardShortcut(" ", modifiers: [.option])
             }
         }
 
@@ -65,6 +87,9 @@ public struct BoyboyApp: App {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Divider()
+                Button("Quick Ask (⌥Space)") {
+                    quickLauncher.toggle()
+                }
                 Button("New Conversation") {
                     appState.createConversation(context: modelContainer.mainContext)
                     NSApplication.shared.activate(ignoringOtherApps: true)

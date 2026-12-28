@@ -74,6 +74,13 @@ public struct SettingsView: View {
                     }
                 }
 
+                Section("Global Quick Launcher") {
+                    Toggle("Enable ⌥Space Floating Quick Launcher", isOn: $state.quickLauncherEnabled)
+                    Text("Press Option + Space from any app to open a floating Ollama quick-ask panel.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Local SQLite Database") {
                     LabeledContent("File Path") {
                         Text(DatabaseStore.databaseURL.path)

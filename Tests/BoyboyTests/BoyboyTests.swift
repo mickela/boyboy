@@ -204,4 +204,17 @@ struct BoyboyTests {
         #expect(blocks[3] == .blockquote("A blockquote line"))
         #expect(blocks[4] == .code(language: "swift", code: "let x = 1"))
     }
+
+    @Test("CodeSyntaxHighlighter preserves code text and produces styled runs")
+    func codeSyntaxHighlighterRuns() {
+        let snippet = """
+        // Greet user
+        func greet(name: String) -> String {
+            return "Hello, " + name
+        }
+        """
+        let highlighted = CodeSyntaxHighlighter.highlight(code: snippet, language: "swift")
+        #expect(String(highlighted.characters) == snippet)
+        #expect(highlighted.runs.count > 3)
+    }
 }

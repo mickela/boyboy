@@ -121,6 +121,12 @@ public final class AppState {
         }
     }
 
+    public var quickLauncherEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(quickLauncherEnabled, forKey: "boyboy.quickLauncherEnabled")
+        }
+    }
+
     // Navigation & Layout
     public var selectedSection: SidebarSection = .chat
     public var selectedConversationID: UUID?
@@ -158,6 +164,7 @@ public final class AppState {
             .flatMap(ChatFontFamily.init(rawValue:)) ?? .avenirNext
         let savedFontSize = UserDefaults.standard.object(forKey: "boyboy.chatFontSize") as? Double ?? 14.5
         let savedLineSpacing = UserDefaults.standard.object(forKey: "boyboy.chatLineSpacing") as? Double ?? 7.5
+        let savedQuickLauncher = UserDefaults.standard.object(forKey: "boyboy.quickLauncherEnabled") as? Bool ?? true
 
         self.ollamaBaseURL = savedURL
         self.defaultModel = savedModel
@@ -166,6 +173,7 @@ public final class AppState {
         self.chatFontFamily = savedFontFamily
         self.chatFontSize = savedFontSize
         self.chatLineSpacing = savedLineSpacing
+        self.quickLauncherEnabled = savedQuickLauncher
         self.ollamaClient = OllamaClient(baseURLString: savedURL)
     }
 
