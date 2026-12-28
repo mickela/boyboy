@@ -184,4 +184,24 @@ struct BoyboyTests {
         )
         #expect(escapeResult.contains("escapes the linked project folder"))
     }
+
+    @Test("MarkdownBlockParser parses headings, bullets, numbered items, quotes, and code blocks")
+    func markdownBlockParser() {
+        let md = """
+        ## Core Identity & Mission
+        - First bullet item
+        1. First numbered item
+        > A blockquote line
+        ```swift
+        let x = 1
+        ```
+        """
+        let blocks = MarkdownBlockParser.parse(md)
+        #expect(blocks.count == 5)
+        #expect(blocks[0] == .heading(level: 2, text: "Core Identity & Mission"))
+        #expect(blocks[1] == .bulletItem(indent: 0, text: "First bullet item"))
+        #expect(blocks[2] == .numberedItem(indent: 0, number: "1", text: "First numbered item"))
+        #expect(blocks[3] == .blockquote("A blockquote line"))
+        #expect(blocks[4] == .code(language: "swift", code: "let x = 1"))
+    }
 }

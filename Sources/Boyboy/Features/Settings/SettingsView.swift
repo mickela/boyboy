@@ -45,13 +45,33 @@ public struct SettingsView: View {
                     }
                 }
 
-                Section("Appearance") {
+                Section("Appearance & Typography") {
                     Picker("Theme", selection: $state.appearance) {
                         ForEach(AppAppearance.allCases) { mode in
                             Text(mode.rawValue).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
+
+                    Picker("Chat Font", selection: $state.chatFontFamily) {
+                        ForEach(ChatFontFamily.allCases) { family in
+                            Text(family.rawValue).tag(family)
+                        }
+                    }
+
+                    HStack {
+                        Text("Font Size (\(String(format: "%.1f", state.chatFontSize)) pt)")
+                        Spacer()
+                        Slider(value: $state.chatFontSize, in: 12.5...18.0, step: 0.5)
+                            .frame(width: 180)
+                    }
+
+                    HStack {
+                        Text("Line Spacing (\(String(format: "%.1f", state.chatLineSpacing)) pt)")
+                        Spacer()
+                        Slider(value: $state.chatLineSpacing, in: 4.0...12.0, step: 0.5)
+                            .frame(width: 180)
+                    }
                 }
 
                 Section("Local SQLite Database") {

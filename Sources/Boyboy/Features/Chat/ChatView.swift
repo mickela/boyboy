@@ -534,6 +534,7 @@ public struct ChatView: View {
 // MARK: - Message Row View
 
 private struct MessageRowView: View {
+    @Environment(AppState.self) private var appState
     let message: Message
     let conversation: Conversation
     let isStreaming: Bool
@@ -696,7 +697,8 @@ private struct MessageRowView: View {
                     }
                 }
                 Text(message.content)
-                    .font(.system(size: 14))
+                    .font(appState.chatFontFamily.font(size: CGFloat(appState.chatFontSize)))
+                    .lineSpacing(CGFloat(appState.chatLineSpacing))
                     .textSelection(.enabled)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)

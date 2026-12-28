@@ -13,6 +13,8 @@ public struct SidebarView: View {
     @State private var newProjectName = ""
     @State private var renamingConversation: Conversation?
     @State private var renameDraft = ""
+    @State private var hoveredNavSection: SidebarSection?
+    @State private var hoveredConversationID: UUID?
 
     public init() {}
 
@@ -34,11 +36,13 @@ public struct SidebarView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
                     .overlay(
                         RoundedRectangle(cornerRadius: 8)
                             .stroke(Color.primary.opacity(0.1), lineWidth: 1)
                     )
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .padding(.bottom, 6)
@@ -139,12 +143,19 @@ public struct SidebarView: View {
                             .font(.system(size: 13))
                         Text("Settings")
                             .font(.system(size: 13))
+                        Spacer()
                     }
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        appState.selectedSection == .settings ? Color.primary.opacity(0.1) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 6)
+                    )
+                    .contentShape(Rectangle())
                     .foregroundStyle(appState.selectedSection == .settings ? Color.primary : Color.secondary)
                 }
                 .buttonStyle(.plain)
-
-                Spacer()
 
                 Button {
                     Task { await appState.refreshOllama() }
@@ -157,6 +168,9 @@ public struct SidebarView: View {
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Click to refresh Ollama connection")
@@ -209,6 +223,7 @@ public struct SidebarView: View {
         badge: String?
     ) -> some View {
         let isSelected = appState.selectedSection == section
+        let isHovered = hoveredNavSection == section
         return Button {
             appState.selectedSection = section
         } label: {
@@ -230,10 +245,18 @@ public struct SidebarView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(isSelected ? Color.primary.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isSelected ? Color.primary.opacity(0.11) : (isHovered ? Color.primary.opacity(0.06) : Color.clear),
+                in: RoundedRectangle(cornerRadius: 7)
+            )
             .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredNavSection = hovering ? section : (hoveredNavSection == section ? nil : hoveredNavSection)
+        }
     }
 
     private func projectGroup(_ project: Project) -> some View {
@@ -289,6 +312,7 @@ public struct SidebarView: View {
 
     private func conversationRow(_ conversation: Conversation) -> some View {
         let isSelected = appState.selectedSection == .chat && appState.selectedConversationID == conversation.id
+        let isHovered = hoveredConversationID == conversation.id
         return Button {
             appState.selectedConversationID = conversation.id
             appState.selectedSection = .chat
@@ -313,11 +337,19 @@ public struct SidebarView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(isSelected ? Color.primary.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isSelected ? Color.primary.opacity(0.12) : (isHovered ? Color.primary.opacity(0.06) : Color.clear),
+                in: RoundedRectangle(cornerRadius: 7)
+            )
             .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 10)
+        .onHover { hovering in
+            hoveredConversationID = hovering ? conversation.id : (hoveredConversationID == conversation.id ? nil : hoveredConversationID)
+        }
         .contextMenu {
             Button(conversation.isPinned ? "Unpin" : "Pin") {
                 conversation.isPinned.toggle()

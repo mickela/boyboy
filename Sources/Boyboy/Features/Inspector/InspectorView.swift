@@ -21,6 +21,16 @@ public struct InspectorView: View {
         case info = "Info"
 
         public var id: String { rawValue }
+
+        public var iconName: String {
+            switch self {
+            case .parameters: return "slider.horizontal.3"
+            case .context: return "books.vertical"
+            case .tools: return "wrench.and.screwdriver"
+            case .api: return "curlybraces"
+            case .info: return "info.circle"
+            }
+        }
     }
 
     public init(conversation: Conversation) {
@@ -29,13 +39,55 @@ public struct InspectorView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            Picker("Inspector", selection: $selectedTab) {
+            // Inspector title header
+            HStack {
+                Label("Inspector", systemImage: "sidebar.right")
+                    .font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Button {
+                    appState.showInspector = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close Inspector")
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+
+            // Non-overflowing compact icon+label tab bar
+            HStack(spacing: 4) {
                 ForEach(InspectorTab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
+                    let isSelected = selectedTab == tab
+                    Button {
+                        selectedTab = tab
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.iconName)
+                                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                            Text(tab.rawValue)
+                                .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(
+                            isSelected ? Color.accentColor.opacity(0.18) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 7)
+                        )
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .pickerStyle(.segmented)
-            .padding(12)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 10)
 
             Divider().opacity(0.4)
 
@@ -52,7 +104,7 @@ public struct InspectorView: View {
                 infoTab
             }
         }
-        .frame(minWidth: 280, idealWidth: 320, maxWidth: 400)
+        .frame(minWidth: 300, idealWidth: 330, maxWidth: 420)
         .alert("Save as Preset", isPresented: $showSavePresetAlert) {
             TextField("Preset name", text: $newPresetName)
             Button("Cancel", role: .cancel) { newPresetName = "" }

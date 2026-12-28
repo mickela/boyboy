@@ -27,6 +27,40 @@ public enum AppAppearance: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum ChatFontFamily: String, CaseIterable, Identifiable, Sendable {
+    case avenirNext = "Avenir Next"
+    case sfPro = "SF Pro"
+    case sfRounded = "SF Rounded"
+    case newYork = "New York"
+    case sfMono = "SF Mono"
+
+    public var id: String { rawValue }
+
+    public func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        switch self {
+        case .avenirNext:
+            switch weight {
+            case .bold, .heavy, .black:
+                return .custom("AvenirNext-Bold", size: size)
+            case .semibold:
+                return .custom("AvenirNext-DemiBold", size: size)
+            case .medium:
+                return .custom("AvenirNext-Medium", size: size)
+            default:
+                return .custom("AvenirNext-Regular", size: size)
+            }
+        case .sfPro:
+            return .system(size: size, weight: weight, design: .default)
+        case .sfRounded:
+            return .system(size: size, weight: weight, design: .rounded)
+        case .newYork:
+            return .system(size: size, weight: weight, design: .serif)
+        case .sfMono:
+            return .system(size: size, weight: weight, design: .monospaced)
+        }
+    }
+}
+
 public enum ConnectionStatus: Equatable, Sendable {
     case unknown
     case checking
@@ -69,6 +103,24 @@ public final class AppState {
         }
     }
 
+    public var chatFontFamily: ChatFontFamily {
+        didSet {
+            UserDefaults.standard.set(chatFontFamily.rawValue, forKey: "boyboy.chatFontFamily")
+        }
+    }
+
+    public var chatFontSize: Double {
+        didSet {
+            UserDefaults.standard.set(chatFontSize, forKey: "boyboy.chatFontSize")
+        }
+    }
+
+    public var chatLineSpacing: Double {
+        didSet {
+            UserDefaults.standard.set(chatLineSpacing, forKey: "boyboy.chatLineSpacing")
+        }
+    }
+
     // Navigation & Layout
     public var selectedSection: SidebarSection = .chat
     public var selectedConversationID: UUID?
@@ -102,11 +154,18 @@ public final class AppState {
         let savedEmbeddingModel = UserDefaults.standard.string(forKey: "boyboy.defaultEmbeddingModel") ?? "nomic-embed-text"
         let savedAppearance = UserDefaults.standard.string(forKey: "boyboy.appearance")
             .flatMap(AppAppearance.init(rawValue:)) ?? .dark
+        let savedFontFamily = UserDefaults.standard.string(forKey: "boyboy.chatFontFamily")
+            .flatMap(ChatFontFamily.init(rawValue:)) ?? .avenirNext
+        let savedFontSize = UserDefaults.standard.object(forKey: "boyboy.chatFontSize") as? Double ?? 14.5
+        let savedLineSpacing = UserDefaults.standard.object(forKey: "boyboy.chatLineSpacing") as? Double ?? 7.5
 
         self.ollamaBaseURL = savedURL
         self.defaultModel = savedModel
         self.defaultEmbeddingModel = savedEmbeddingModel
         self.appearance = savedAppearance
+        self.chatFontFamily = savedFontFamily
+        self.chatFontSize = savedFontSize
+        self.chatLineSpacing = savedLineSpacing
         self.ollamaClient = OllamaClient(baseURLString: savedURL)
     }
 
