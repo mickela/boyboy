@@ -97,6 +97,25 @@ public enum ToolRegistry {
             )
         ),
         BoyboyToolDescriptor(
+            name: "web_search",
+            displayName: "Web Search",
+            iconName: "magnifyingglass.circle",
+            summary: "Searches the web and returns titles, URLs, and snippets for up-to-date facts.",
+            requiresApproval: false,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "web_search",
+                    description: "Search the live web for current events, facts, documentation, people, companies, or anything you are not certain about. Returns titles, URLs, and snippets.",
+                    parameters: .init(
+                        properties: [
+                            "query": .init(type: "string", description: "The search query to look up on the web.")
+                        ],
+                        required: ["query"]
+                    )
+                )
+            )
+        ),
+        BoyboyToolDescriptor(
             name: "fetch_url",
             displayName: "Fetch Web URL",
             iconName: "globe",
@@ -160,6 +179,8 @@ public enum ToolRegistry {
             return executeReadFile(relativePath: args["path"]?.stringValue ?? "", context: context)
         case "search_files":
             return executeSearchFiles(query: args["query"]?.stringValue ?? "", context: context)
+        case "web_search":
+            return await executeWebSearch(query: args["query"]?.stringValue ?? "")
         case "fetch_url":
             return await executeFetchURL(urlString: args["url"]?.stringValue ?? "")
         case "run_shell":
@@ -265,6 +286,143 @@ public enum ToolRegistry {
             }
             return matches.joined(separator: "\n")
         }
+    }
+
+    private static func executeWebSearch(query: String) async -> String {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Error: Missing required argument 'query'." }
+
+        guard let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://html.duckduckgo.com/html/?q=\(encoded)") else {
+            return "Error: Could not encode search query."
+        }
+
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 15
+            request.setValue(
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+                forHTTPHeaderField: "User-Agent"
+            )
+            let (data, _) = try await URLSession.shared.data(for: request)
+            let html = String(data: data, encoding: .utf8) ?? ""
+            let results = parseDuckDuckGoHTML(html, maxResults: 6)
+
+            if !results.isEmpty {
+                var lines: [String] = ["Web search results for \"\(trimmed)\":"]
+                for (index, item) in results.enumerated() {
+                    lines.append("\n\(index + 1). \(item.title)")
+                    lines.append("   URL: \(item.url)")
+                    if !item.snippet.isEmpty {
+                        lines.append("   \(item.snippet)")
+                    }
+                }
+                return lines.joined(separator: "\n")
+            }
+
+            // Fallback to Wikipedia OpenSearch if DuckDuckGo returned no HTML results
+            if let wikiResult = await executeWikipediaFallback(query: trimmed) {
+                return wikiResult
+            }
+            return "No web search results found for '\(trimmed)'."
+        } catch {
+            return "Error searching the web: \(error.localizedDescription)"
+        }
+    }
+
+    public struct WebSearchResult: Equatable, Sendable {
+        public let title: String
+        public let url: String
+        public let snippet: String
+    }
+
+    public static func parseDuckDuckGoHTML(_ html: String, maxResults: Int = 6) -> [WebSearchResult] {
+        guard !html.isEmpty else { return [] }
+        let nsHTML = html as NSString
+        let fullRange = NSRange(location: 0, length: nsHTML.length)
+
+        // Match result anchor tags: <a ... class="result__a" href="...">Title</a>
+        let linkPattern = #"<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>"#
+        let snippetPattern = #"<(?:a|div|span)[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)</(?:a|div|span)>"#
+
+        guard let linkRegex = try? NSRegularExpression(pattern: linkPattern, options: [.caseInsensitive]),
+              let snippetRegex = try? NSRegularExpression(pattern: snippetPattern, options: [.caseInsensitive]) else {
+            return []
+        }
+
+        let linkMatches = linkRegex.matches(in: html, range: fullRange)
+        let snippetMatches = snippetRegex.matches(in: html, range: fullRange)
+
+        var results: [WebSearchResult] = []
+        for (idx, match) in linkMatches.prefix(maxResults).enumerated() {
+            guard match.numberOfRanges >= 3 else { continue }
+            let rawHref = nsHTML.substring(with: match.range(at: 1))
+            let rawTitle = nsHTML.substring(with: match.range(at: 2))
+
+            let cleanURL = decodeDuckDuckGoRedirect(rawHref)
+            let cleanTitle = stripHTMLTags(rawTitle)
+            var cleanSnippet = ""
+            if idx < snippetMatches.count, snippetMatches[idx].numberOfRanges >= 2 {
+                cleanSnippet = stripHTMLTags(nsHTML.substring(with: snippetMatches[idx].range(at: 1)))
+            }
+
+            if !cleanTitle.isEmpty && !cleanURL.isEmpty {
+                results.append(WebSearchResult(title: cleanTitle, url: cleanURL, snippet: cleanSnippet))
+            }
+        }
+        return results
+    }
+
+    private static func decodeDuckDuckGoRedirect(_ href: String) -> String {
+        let unescaped = decodeHTMLEntities(href)
+        if let components = URLComponents(string: unescaped.hasPrefix("//") ? "https:" + unescaped : unescaped),
+           let uddg = components.queryItems?.first(where: { $0.name == "uddg" })?.value {
+            return uddg
+        }
+        if unescaped.hasPrefix("//") {
+            return "https:" + unescaped
+        }
+        return unescaped
+    }
+
+    private static func stripHTMLTags(_ raw: String) -> String {
+        let noTags = raw.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        let decoded = decodeHTMLEntities(noTags)
+        return decoded
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func decodeHTMLEntities(_ str: String) -> String {
+        str
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#x27;", with: "'")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+    }
+
+    private static func executeWikipediaFallback(query: String) async -> String? {
+        guard let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://en.wikipedia.org/w/api.php?action=opensearch&search=\(encoded)&limit=5&namespace=0&format=json") else {
+            return nil
+        }
+        guard let (data, _) = try? await URLSession.shared.data(from: url),
+              let array = try? JSONSerialization.jsonObject(with: data) as? [Any],
+              array.count >= 4,
+              let titles = array[1] as? [String],
+              let urls = array[3] as? [String],
+              !titles.isEmpty else {
+            return nil
+        }
+        var lines = ["Wikipedia search results for \"\(query)\":"]
+        for (i, title) in titles.enumerated() {
+            let link = i < urls.count ? urls[i] : ""
+            lines.append("\(i + 1). \(title) — \(link)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private static func executeFetchURL(urlString: String) async -> String {

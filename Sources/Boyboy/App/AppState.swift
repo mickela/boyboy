@@ -235,6 +235,7 @@ public final class AppState {
             systemPrompt: targetProject?.systemPrompt ?? "",
             project: targetProject
         )
+        conversation.enabledToolNames = ["web_search", "fetch_url"]
         context.insert(conversation)
         targetProject?.updatedAt = .now
         try? context.save()
@@ -381,7 +382,11 @@ public final class AppState {
         let branch = conversation.activeBranchMessages()
         var payloads: [OllamaChatMessagePayload] = []
 
-        let effectiveSystem = conversation.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        var effectiveSystem = conversation.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if conversation.enabledToolNames.contains("web_search") {
+            let webHint = "You have access to the `web_search` and `fetch_url` tools. Whenever the user asks about current events, recent information, specific websites, people, companies, or anything you are not 100% certain about, call `web_search` first instead of guessing or saying you don't know. Use `fetch_url` if you need full details from a result URL."
+            effectiveSystem = effectiveSystem.isEmpty ? webHint : (effectiveSystem + "\n\n" + webHint)
+        }
         if !effectiveSystem.isEmpty {
             payloads.append(OllamaChatMessagePayload(role: "system", content: effectiveSystem))
         }

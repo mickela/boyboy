@@ -217,4 +217,19 @@ struct BoyboyTests {
         #expect(String(highlighted.characters) == snippet)
         #expect(highlighted.runs.count > 3)
     }
+
+    @Test("ToolRegistry parses DuckDuckGo HTML results and decodes redirect URLs")
+    func duckDuckGoHTMLParsing() {
+        let sampleHTML = """
+        <div class="result">
+          <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Follama.com%2Fdocs&amp;rut=abc">Ollama <b>Documentation</b></a>
+          <a class="result__snippet" href="#">Run large language models locally on macOS.</a>
+        </div>
+        """
+        let results = ToolRegistry.parseDuckDuckGoHTML(sampleHTML, maxResults: 5)
+        #expect(results.count == 1)
+        #expect(results.first?.title == "Ollama Documentation")
+        #expect(results.first?.url == "https://ollama.com/docs")
+        #expect(results.first?.snippet == "Run large language models locally on macOS.")
+    }
 }

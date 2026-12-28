@@ -402,6 +402,37 @@ public struct ChatView: View {
                     .menuStyle(.borderlessButton)
                     .fixedSize()
 
+                    // One-click Web Search toggle right in the composer
+                    let webEnabled = conversation.enabledToolNames.contains("web_search")
+                    Button {
+                        var tools = conversation.enabledToolNames
+                        if webEnabled {
+                            tools.remove("web_search")
+                        } else {
+                            tools.insert("web_search")
+                            tools.insert("fetch_url")
+                        }
+                        conversation.enabledToolNames = tools
+                        try? modelContext.save()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "globe")
+                                .font(.system(size: 11))
+                            Text("Web")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            webEnabled ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.06),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(webEnabled ? Color.accentColor : Color.secondary)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help(webEnabled ? "Web search enabled (click to disable)" : "Enable live web search for this chat")
+
                     Spacer()
 
                     if conversation.jsonMode {
