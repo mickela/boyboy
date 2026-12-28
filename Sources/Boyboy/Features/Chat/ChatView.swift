@@ -31,10 +31,6 @@ public struct ChatView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Top breadcrumb header (AGY-style)
-            headerBar
-            Divider().opacity(0.4)
-
             if appState.isCompareMode {
                 CompareView(initialModelA: conversation.modelName)
             } else {
@@ -159,89 +155,61 @@ public struct ChatView: View {
                 }
             }
         }
-    }
-
-    // MARK: - Header Bar
-
-    private var headerBar: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Text(conversation.project?.name ?? "General")
-                    .foregroundStyle(.secondary)
-                Text("/")
-                    .foregroundStyle(.tertiary)
-                Text(conversation.title)
-                    .fontWeight(.medium)
-                    .lineLimit(1)
-            }
-            .font(.system(size: 13))
-
-            Spacer()
-
-            if let project = conversation.project,
-               project.ragEnabled,
-               !project.knowledgeDocuments.isEmpty {
-                Button {
-                    appState.showInspector = true
-                } label: {
-                    Label("RAG • \(project.knowledgeDocuments.count)", systemImage: "books.vertical.fill")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.green)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Color.green.opacity(0.14), in: Capsule())
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                HStack(spacing: 6) {
+                    Text(conversation.project?.name ?? "General")
+                        .foregroundStyle(.secondary)
+                    Text("/")
+                        .foregroundStyle(.tertiary)
+                    Text(conversation.title)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
                 }
-                .buttonStyle(.plain)
-                .help("Project Knowledge RAG is active for this chat")
+                .font(.system(size: 13))
             }
 
-            if !conversation.enabledToolNames.isEmpty {
-                Button {
-                    appState.showInspector = true
-                } label: {
-                    Label("Tools • \(conversation.enabledToolNames.count)", systemImage: "wrench.and.screwdriver.fill")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.purple)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Color.purple.opacity(0.15), in: Capsule())
+            ToolbarItemGroup(placement: .primaryAction) {
+                if let project = conversation.project,
+                   project.ragEnabled,
+                   !project.knowledgeDocuments.isEmpty {
+                    Button {
+                        appState.showInspector = true
+                    } label: {
+                        Label("RAG • \(project.knowledgeDocuments.count)", systemImage: "books.vertical.fill")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.green)
+                    }
+                    .help("Project Knowledge RAG is active for this chat")
                 }
-                .buttonStyle(.plain)
-                .help("Agent tools are enabled for this chat")
-            }
 
-            Button {
-                appState.isCompareMode.toggle()
-            } label: {
-                Label("Compare", systemImage: "rectangle.split.2x1")
-                    .font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        appState.isCompareMode ? Color.accentColor.opacity(0.2) : Color.primary.opacity(0.06),
-                        in: RoundedRectangle(cornerRadius: 7)
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Side-by-side model comparison playground")
+                if !conversation.enabledToolNames.isEmpty {
+                    Button {
+                        appState.showInspector = true
+                    } label: {
+                        Label("Tools • \(conversation.enabledToolNames.count)", systemImage: "wrench.and.screwdriver.fill")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.purple)
+                    }
+                    .help("Agent tools are enabled for this chat")
+                }
 
-            Button {
-                appState.showInspector.toggle()
-            } label: {
-                Image(systemName: "sidebar.right")
-                    .font(.system(size: 14))
-                    .foregroundStyle(appState.showInspector ? Color.accentColor : .secondary)
-                    .padding(6)
-                    .background(
-                        appState.showInspector ? Color.accentColor.opacity(0.15) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 6)
-                    )
+                Button {
+                    appState.isCompareMode.toggle()
+                } label: {
+                    Label("Compare", systemImage: "rectangle.split.2x1")
+                }
+                .help("Side-by-side model comparison playground")
+
+                Button {
+                    appState.showInspector.toggle()
+                } label: {
+                    Image(systemName: "sidebar.right")
+                        .foregroundStyle(appState.showInspector ? Color.accentColor : .secondary)
+                }
+                .help("Toggle Developer Inspector (⌘⌥I)")
             }
-            .buttonStyle(.plain)
-            .help("Toggle Developer Inspector (⌘⌥I)")
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
     }
 
     // MARK: - Tool Approval Card

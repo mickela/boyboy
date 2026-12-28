@@ -159,12 +159,14 @@ private struct RootContentView: View {
             .inspector(isPresented: $state.showInspector) {
                 if let conv = selectedConversation, appState.selectedSection == .chat {
                     InspectorView(conversation: conv)
+                        .inspectorColumnWidth(min: 290, ideal: 320, max: 420)
                 } else {
                     ContentUnavailableView(
                         "Inspector",
                         systemImage: "sidebar.right",
                         description: Text("Select a conversation to inspect parameters and API logs.")
                     )
+                    .inspectorColumnWidth(min: 290, ideal: 320, max: 420)
                 }
             }
         }

@@ -56,8 +56,8 @@ public struct InspectorView: View {
                 .buttonStyle(.plain)
                 .help("Close Inspector")
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
             .padding(.bottom, 8)
 
             // Non-overflowing compact icon+label tab bar
@@ -86,7 +86,7 @@ public struct InspectorView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.bottom, 10)
 
             Divider().opacity(0.4)
@@ -104,7 +104,7 @@ public struct InspectorView: View {
                 infoTab
             }
         }
-        .frame(minWidth: 300, idealWidth: 330, maxWidth: 420)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .alert("Save as Preset", isPresented: $showSavePresetAlert) {
             TextField("Preset name", text: $newPresetName)
             Button("Cancel", role: .cancel) { newPresetName = "" }
@@ -254,7 +254,9 @@ public struct InspectorView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
-            .padding(14)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onChange(of: conversation.temperature) { _, _ in try? modelContext.save() }
         .onChange(of: conversation.topP) { _, _ in try? modelContext.save() }
