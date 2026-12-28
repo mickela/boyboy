@@ -79,15 +79,178 @@ public struct OllamaVersionResponse: Codable, Sendable {
     public let version: String
 }
 
+// MARK: - Generic JSON Value for Tool Arguments
+
+public enum JSONValue: Codable, Sendable, Equatable, Hashable {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+    case object([String: JSONValue])
+    case array([JSONValue])
+    case null
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let b = try? container.decode(Bool.self) {
+            self = .bool(b)
+        } else if let n = try? container.decode(Double.self) {
+            self = .number(n)
+        } else if let s = try? container.decode(String.self) {
+            self = .string(s)
+        } else if let arr = try? container.decode([JSONValue].self) {
+            self = .array(arr)
+        } else if let obj = try? container.decode([String: JSONValue].self) {
+            self = .object(obj)
+        } else {
+            self = .null
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .string(let s): try container.encode(s)
+        case .number(let n): try container.encode(n)
+        case .bool(let b): try container.encode(b)
+        case .object(let o): try container.encode(o)
+        case .array(let a): try container.encode(a)
+        case .null: try container.encodeNil()
+        }
+    }
+
+    public var stringValue: String? {
+        if case .string(let s) = self { return s }
+        return nil
+    }
+
+    public var intValue: Int? {
+        if case .number(let n) = self { return Int(n) }
+        return nil
+    }
+
+    public var boolValue: Bool? {
+        if case .bool(let b) = self { return b }
+        return nil
+    }
+
+    public var prettyString: String {
+        switch self {
+        case .string(let s): return s
+        case .number(let n): return n.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(n))" : "\(n)"
+        case .bool(let b): return b ? "true" : "false"
+        case .null: return "null"
+        case .array, .object:
+            if let data = try? JSONEncoder().encode(self), let str = String(data: data, encoding: .utf8) {
+                return str
+            }
+            return "{}"
+        }
+    }
+}
+
+public struct OllamaToolDefinition: Codable, Sendable, Equatable {
+    public let type: String
+    public let function: ToolFunction
+
+    public struct ToolFunction: Codable, Sendable, Equatable {
+        public let name: String
+        public let description: String
+        public let parameters: ParametersSchema
+
+        public struct ParametersSchema: Codable, Sendable, Equatable {
+            public let type: String
+            public let properties: [String: PropertySchema]
+            public let required: [String]
+
+            public struct PropertySchema: Codable, Sendable, Equatable {
+                public let type: String
+                public let description: String
+
+                public init(type: String, description: String) {
+                    self.type = type
+                    self.description = description
+                }
+            }
+
+            public init(
+                type: String = "object",
+                properties: [String: PropertySchema],
+                required: [String]
+            ) {
+                self.type = type
+                self.properties = properties
+                self.required = required
+            }
+        }
+
+        public init(name: String, description: String, parameters: ParametersSchema) {
+            self.name = name
+            self.description = description
+            self.parameters = parameters
+        }
+    }
+
+    public init(function: ToolFunction) {
+        self.type = "function"
+        self.function = function
+    }
+}
+
+public struct OllamaToolCall: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { "\(function.name)-\(argumentsSummary)" }
+    public let function: FunctionCall
+
+    public struct FunctionCall: Codable, Sendable, Equatable {
+        public let name: String
+        public let arguments: [String: JSONValue]
+
+        public init(name: String, arguments: [String: JSONValue]) {
+            self.name = name
+            self.arguments = arguments
+        }
+    }
+
+    public init(function: FunctionCall) {
+        self.function = function
+    }
+
+    public var argumentsSummary: String {
+        function.arguments
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key): \($0.value.prettyString)" }
+            .joined(separator: ", ")
+    }
+}
+
 public struct OllamaChatMessagePayload: Codable, Sendable {
     public let role: String
     public let content: String
     public let images: [String]?
+    public let toolCalls: [OllamaToolCall]?
+    public let toolName: String?
 
-    public init(role: String, content: String, images: [String]? = nil) {
+    enum CodingKeys: String, CodingKey {
+        case role
+        case content
+        case images
+        case toolCalls = "tool_calls"
+        case toolName = "tool_name"
+    }
+
+    public init(
+        role: String,
+        content: String,
+        images: [String]? = nil,
+        toolCalls: [OllamaToolCall]? = nil,
+        toolName: String? = nil
+    ) {
         self.role = role
         self.content = content
         self.images = images?.isEmpty == true ? nil : images
+        self.toolCalls = toolCalls?.isEmpty == true ? nil : toolCalls
+        self.toolName = toolName
     }
 }
 
@@ -125,6 +288,7 @@ public struct OllamaChatRequest: Codable, Sendable {
     public let format: String?
     public let keepAlive: String?
     public let options: OllamaChatOptions?
+    public let tools: [OllamaToolDefinition]?
 
     enum CodingKeys: String, CodingKey {
         case model
@@ -133,6 +297,7 @@ public struct OllamaChatRequest: Codable, Sendable {
         case format
         case keepAlive = "keep_alive"
         case options
+        case tools
     }
 }
 
@@ -153,6 +318,14 @@ public struct OllamaChatStreamChunk: Codable, Sendable {
         public let role: String?
         public let content: String?
         public let thinking: String?
+        public let toolCalls: [OllamaToolCall]?
+
+        enum CodingKeys: String, CodingKey {
+            case role
+            case content
+            case thinking
+            case toolCalls = "tool_calls"
+        }
     }
 
     enum CodingKeys: String, CodingKey {
@@ -193,6 +366,7 @@ public enum ChatStreamEvent: Sendable {
     case requestPrepared(json: String)
     case token(String)
     case thinking(String)
+    case toolCalls([OllamaToolCall])
     case completed(metrics: ChatMetrics, statusCode: Int)
 }
 

@@ -87,17 +87,7 @@ public final class AutomationScheduler {
             conversation: conversation
         )
         context.insert(userMsg)
-
-        let assistantMsg = Message(
-            role: .assistant,
-            content: "",
-            thinkingContent: "",
-            parentID: userMsg.id,
-            modelName: automation.modelName,
-            conversation: conversation
-        )
-        context.insert(assistantMsg)
-        conversation.activeLeafID = assistantMsg.id
+        conversation.activeLeafID = userMsg.id
         run.conversationID = conversation.id
         try? context.save()
 
@@ -107,37 +97,113 @@ public final class AutomationScheduler {
         }
         payloads.append(OllamaChatMessagePayload(role: "user", content: automation.prompt))
 
+        // Only allow read-only (non-approval) tools in unattended automations
+        let safeToolNames = automation.enabledToolNames.filter { name in
+            ToolRegistry.descriptor(named: name)?.requiresApproval == false
+        }
+        let toolDefs = ToolRegistry.definitions(for: safeToolNames)
+        let toolContext = ToolExecutionContext(projectFolderPath: targetProject?.folderPath)
+
+        var currentParentID = userMsg.id
+        var lastAssistantText = ""
+
         do {
-            let stream = await ollamaClient.streamChat(
-                model: automation.modelName,
-                messages: payloads,
-                parameters: .default
-            )
-            for try await event in stream {
-                switch event {
-                case .requestPrepared:
-                    break
-                case .thinking(let chunk):
-                    assistantMsg.thinkingContent += chunk
-                case .token(let chunk):
-                    assistantMsg.content += chunk
-                case .completed(let metrics, _):
-                    assistantMsg.promptTokens = metrics.promptTokens
-                    assistantMsg.evalTokens = metrics.evalTokens
-                    assistantMsg.tokensPerSecond = metrics.tokensPerSecond
-                    assistantMsg.durationMs = metrics.durationMs
+            let maxSteps = toolDefs.isEmpty ? 1 : 5
+            for _ in 0..<maxSteps {
+                let assistantMsg = Message(
+                    role: .assistant,
+                    content: "",
+                    thinkingContent: "",
+                    parentID: currentParentID,
+                    modelName: automation.modelName,
+                    conversation: conversation
+                )
+                context.insert(assistantMsg)
+                conversation.activeLeafID = assistantMsg.id
+                try? context.save()
+
+                var toolCalls: [OllamaToolCall] = []
+                let stream = await ollamaClient.streamChat(
+                    model: automation.modelName,
+                    messages: payloads,
+                    parameters: .default,
+                    tools: toolDefs.isEmpty ? nil : toolDefs
+                )
+                for try await event in stream {
+                    switch event {
+                    case .requestPrepared:
+                        break
+                    case .thinking(let chunk):
+                        assistantMsg.thinkingContent += chunk
+                    case .token(let chunk):
+                        assistantMsg.content += chunk
+                    case .toolCalls(let calls):
+                        toolCalls.append(contentsOf: calls)
+                    case .completed(let metrics, _):
+                        assistantMsg.promptTokens = metrics.promptTokens
+                        assistantMsg.evalTokens = metrics.evalTokens
+                        assistantMsg.tokensPerSecond = metrics.tokensPerSecond
+                        assistantMsg.durationMs = metrics.durationMs
+                    }
                 }
+
+                if !toolCalls.isEmpty {
+                    assistantMsg.toolCallsJSON = try? JSONEncoder().encode(toolCalls)
+                }
+                lastAssistantText = assistantMsg.content
+                currentParentID = assistantMsg.id
+                try? context.save()
+
+                if toolCalls.isEmpty { break }
+
+                payloads.append(
+                    OllamaChatMessagePayload(
+                        role: "assistant",
+                        content: assistantMsg.content,
+                        toolCalls: toolCalls
+                    )
+                )
+
+                for call in toolCalls {
+                    let output = await ToolRegistry.execute(call: call, context: toolContext)
+                    let toolMsg = Message(
+                        role: .tool,
+                        content: output,
+                        parentID: currentParentID,
+                        toolName: call.function.name,
+                        conversation: conversation
+                    )
+                    context.insert(toolMsg)
+                    currentParentID = toolMsg.id
+                    conversation.activeLeafID = toolMsg.id
+                    payloads.append(
+                        OllamaChatMessagePayload(
+                            role: "tool",
+                            content: output,
+                            toolName: call.function.name
+                        )
+                    )
+                }
+                try? context.save()
             }
 
             run.status = .succeeded
             run.finishedAt = .now
-            run.summary = String(assistantMsg.content.prefix(160))
+            run.summary = String(lastAssistantText.prefix(160))
             conversation.updatedAt = .now
             try? context.save()
 
             postNotification(title: "Automation Finished: \(automation.name)", body: run.summary)
         } catch {
-            assistantMsg.content = "Automation failed: \(error.localizedDescription)"
+            let errMsg = Message(
+                role: .assistant,
+                content: "Automation failed: \(error.localizedDescription)",
+                parentID: currentParentID,
+                modelName: automation.modelName,
+                conversation: conversation
+            )
+            context.insert(errMsg)
+            conversation.activeLeafID = errMsg.id
             run.status = .failed
             run.finishedAt = .now
             run.errorMessage = error.localizedDescription

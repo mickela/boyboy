@@ -72,7 +72,8 @@ public actor OllamaClient {
     public func streamChat(
         model: String,
         messages: [OllamaChatMessagePayload],
-        parameters: GenerationParameters
+        parameters: GenerationParameters,
+        tools: [OllamaToolDefinition]? = nil
     ) -> AsyncThrowingStream<ChatStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -85,7 +86,8 @@ public actor OllamaClient {
                         stream: true,
                         format: parameters.jsonMode ? "json" : nil,
                         keepAlive: parameters.keepAlive.isEmpty ? nil : parameters.keepAlive,
-                        options: OllamaChatOptions(from: parameters)
+                        options: OllamaChatOptions(from: parameters),
+                        tools: tools?.isEmpty == true ? nil : tools
                     )
 
                     let encoder = JSONEncoder()
@@ -131,6 +133,9 @@ public actor OllamaClient {
                         }
                         if let content = chunk.message?.content, !content.isEmpty {
                             continuation.yield(.token(content))
+                        }
+                        if let calls = chunk.message?.toolCalls, !calls.isEmpty {
+                            continuation.yield(.toolCalls(calls))
                         }
 
                         if chunk.done == true {

@@ -92,6 +92,8 @@ public final class AppState {
     // Streaming Tasks per Conversation
     public var streamingConversationIDs: Set<UUID> = []
     public var lastRetrievedChunksByConversation: [UUID: [RetrievedChunk]] = [:]
+    public var pendingToolApproval: PendingToolApproval?
+    private var approvalContinuation: CheckedContinuation<Bool, Never>?
     private var activeTasks: [UUID: Task<Void, Never>] = [:]
 
     public init() {
@@ -192,9 +194,31 @@ public final class AppState {
     }
 
     public func stopStreaming(conversationID: UUID) {
+        if pendingToolApproval?.conversationID == conversationID {
+            resolveToolApproval(approved: false)
+        }
         activeTasks[conversationID]?.cancel()
         activeTasks[conversationID] = nil
         streamingConversationIDs.remove(conversationID)
+    }
+
+    public func resolveToolApproval(approved: Bool) {
+        let cont = approvalContinuation
+        approvalContinuation = nil
+        pendingToolApproval = nil
+        cont?.resume(returning: approved)
+    }
+
+    private func requestToolApproval(conversationID: UUID, call: OllamaToolCall) async -> Bool {
+        let desc = "\(call.function.name)(\(call.argumentsSummary))"
+        return await withCheckedContinuation { continuation in
+            self.pendingToolApproval = PendingToolApproval(
+                conversationID: conversationID,
+                toolCall: call,
+                description: desc
+            )
+            self.approvalContinuation = continuation
+        }
     }
 
     public func sendMessage(
@@ -286,20 +310,8 @@ public final class AppState {
             return
         }
 
-        let assistantMessage = Message(
-            role: .assistant,
-            content: "",
-            thinkingContent: "",
-            parentID: userMessage.id,
-            modelName: modelName,
-            conversation: conversation
-        )
-        context.insert(assistantMessage)
-        conversation.activeLeafID = assistantMessage.id
-        try? context.save()
-
-        // Build payload from active branch up to userMessage
-        let branch = conversation.activeBranchMessages().filter { $0.id != assistantMessage.id }
+        // Build initial payload history from active branch up to userMessage
+        let branch = conversation.activeBranchMessages()
         var payloads: [OllamaChatMessagePayload] = []
 
         let effectiveSystem = conversation.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -317,11 +329,16 @@ public final class AppState {
                     content += "\n\n[Attached File: \(attachment.filename)]\n\(extracted)"
                 }
             }
+            let decodedToolCalls: [OllamaToolCall]? = msg.toolCallsJSON.flatMap {
+                try? JSONDecoder().decode([OllamaToolCall].self, from: $0)
+            }
             payloads.append(
                 OllamaChatMessagePayload(
                     role: msg.role.rawValue,
                     content: content,
-                    images: imageB64.isEmpty ? nil : imageB64
+                    images: imageB64.isEmpty ? nil : imageB64,
+                    toolCalls: decodedToolCalls,
+                    toolName: msg.toolName
                 )
             )
         }
@@ -331,13 +348,17 @@ public final class AppState {
         let queryText = userMessage.content
         let projectForRAG = conversation.project
         let embeddingModelForRAG = defaultEmbeddingModel
+        let enabledTools = conversation.enabledToolNames
+        let toolDefs = ToolRegistry.definitions(for: enabledTools)
+        let toolExecContext = ToolExecutionContext(projectFolderPath: conversation.project?.folderPath)
+        let startingParentID = userMessage.id
+
         streamingConversationIDs.insert(convID)
 
         let task = Task { [weak self] in
             guard let self else { return }
-            var capturedRequestJSON = "{}"
-            var didComplete = false
             var finalPayloads = payloads
+            var currentParentID = startingParentID
 
             // Retrieve local Project Knowledge (RAG) if enabled and indexed
             if let project = projectForRAG,
@@ -375,67 +396,148 @@ public final class AppState {
                 self.lastRetrievedChunksByConversation[convID] = []
             }
 
-            do {
-                let stream = await ollamaClient.streamChat(
-                    model: modelName,
-                    messages: finalPayloads,
-                    parameters: params
+            let maxAgentSteps = toolDefs.isEmpty ? 1 : 8
+            for _ in 0..<maxAgentSteps {
+                if Task.isCancelled { break }
+
+                let assistantMessage = Message(
+                    role: .assistant,
+                    content: "",
+                    thinkingContent: "",
+                    parentID: currentParentID,
+                    modelName: modelName,
+                    conversation: conversation
                 )
+                context.insert(assistantMessage)
+                conversation.activeLeafID = assistantMessage.id
+                try? context.save()
 
-                for try await event in stream {
-                    switch event {
-                    case .requestPrepared(let json):
-                        capturedRequestJSON = json
-                    case .thinking(let chunk):
-                        assistantMessage.thinkingContent += chunk
-                    case .token(let chunk):
-                        assistantMessage.content += chunk
-                    case .completed(let metrics, let statusCode):
-                        didComplete = true
-                        assistantMessage.promptTokens = metrics.promptTokens
-                        assistantMessage.evalTokens = metrics.evalTokens
-                        assistantMessage.tokensPerSecond = metrics.tokensPerSecond
-                        assistantMessage.durationMs = metrics.durationMs
-                        conversation.updatedAt = .now
+                var capturedRequestJSON = "{}"
+                var receivedToolCalls: [OllamaToolCall] = []
 
+                do {
+                    let stream = await ollamaClient.streamChat(
+                        model: modelName,
+                        messages: finalPayloads,
+                        parameters: params,
+                        tools: toolDefs.isEmpty ? nil : toolDefs
+                    )
+
+                    for try await event in stream {
+                        switch event {
+                        case .requestPrepared(let json):
+                            capturedRequestJSON = json
+                        case .thinking(let chunk):
+                            assistantMessage.thinkingContent += chunk
+                        case .token(let chunk):
+                            assistantMessage.content += chunk
+                        case .toolCalls(let calls):
+                            receivedToolCalls.append(contentsOf: calls)
+                        case .completed(let metrics, let statusCode):
+                            assistantMessage.promptTokens = metrics.promptTokens
+                            assistantMessage.evalTokens = metrics.evalTokens
+                            assistantMessage.tokensPerSecond = metrics.tokensPerSecond
+                            assistantMessage.durationMs = metrics.durationMs
+                            conversation.updatedAt = .now
+
+                            if !receivedToolCalls.isEmpty {
+                                assistantMessage.toolCallsJSON = try? JSONEncoder().encode(receivedToolCalls)
+                            }
+
+                            let log = RequestLog(
+                                endpoint: "/api/chat",
+                                modelName: modelName,
+                                requestJSON: capturedRequestJSON,
+                                responsePreview: String(assistantMessage.content.prefix(500)),
+                                statusCode: statusCode,
+                                durationMs: metrics.durationMs,
+                                promptTokens: metrics.promptTokens,
+                                evalTokens: metrics.evalTokens,
+                                tokensPerSecond: metrics.tokensPerSecond,
+                                conversation: conversation
+                            )
+                            context.insert(log)
+                        }
+                    }
+                } catch {
+                    if !Task.isCancelled {
+                        if assistantMessage.content.isEmpty {
+                            assistantMessage.content = "Error: \(error.localizedDescription)"
+                        } else {
+                            assistantMessage.content += "\n\n[Stream interrupted: \(error.localizedDescription)]"
+                        }
                         let log = RequestLog(
                             endpoint: "/api/chat",
                             modelName: modelName,
                             requestJSON: capturedRequestJSON,
-                            responsePreview: String(assistantMessage.content.prefix(500)),
-                            statusCode: statusCode,
-                            durationMs: metrics.durationMs,
-                            promptTokens: metrics.promptTokens,
-                            evalTokens: metrics.evalTokens,
-                            tokensPerSecond: metrics.tokensPerSecond,
+                            responsePreview: error.localizedDescription,
+                            statusCode: 0,
+                            durationMs: 0,
                             conversation: conversation
                         )
                         context.insert(log)
                     }
+                    try? context.save()
+                    break
                 }
-            } catch {
-                if !Task.isCancelled {
-                    if assistantMessage.content.isEmpty {
-                        assistantMessage.content = "Error: \(error.localizedDescription)"
+
+                currentParentID = assistantMessage.id
+                try? context.save()
+
+                // If the model did not request any tools, we're done!
+                if receivedToolCalls.isEmpty || Task.isCancelled {
+                    break
+                }
+
+                // Append assistant turn with tool_calls to the payload history
+                finalPayloads.append(
+                    OllamaChatMessagePayload(
+                        role: "assistant",
+                        content: assistantMessage.content,
+                        toolCalls: receivedToolCalls
+                    )
+                )
+
+                // Execute each requested tool and persist tool result messages
+                for call in receivedToolCalls {
+                    if Task.isCancelled { break }
+                    let descriptor = ToolRegistry.descriptor(named: call.function.name)
+                    let toolOutput: String
+
+                    if descriptor?.requiresApproval == true {
+                        let approved = await self.requestToolApproval(conversationID: convID, call: call)
+                        if approved && !Task.isCancelled {
+                            toolOutput = await ToolRegistry.execute(call: call, context: toolExecContext)
+                        } else {
+                            toolOutput = "User denied execution of tool '\(call.function.name)'."
+                        }
                     } else {
-                        assistantMessage.content += "\n\n[Stream interrupted: \(error.localizedDescription)]"
+                        toolOutput = await ToolRegistry.execute(call: call, context: toolExecContext)
                     }
-                    let log = RequestLog(
-                        endpoint: "/api/chat",
-                        modelName: modelName,
-                        requestJSON: capturedRequestJSON,
-                        responsePreview: error.localizedDescription,
-                        statusCode: 0,
-                        durationMs: 0,
+
+                    let toolMessage = Message(
+                        role: .tool,
+                        content: toolOutput,
+                        parentID: currentParentID,
+                        toolName: call.function.name,
                         conversation: conversation
                     )
-                    context.insert(log)
+                    context.insert(toolMessage)
+                    currentParentID = toolMessage.id
+                    conversation.activeLeafID = toolMessage.id
+                    try? context.save()
+
+                    finalPayloads.append(
+                        OllamaChatMessagePayload(
+                            role: "tool",
+                            content: toolOutput,
+                            toolName: call.function.name
+                        )
+                    )
                 }
             }
 
-            if !didComplete {
-                conversation.updatedAt = .now
-            }
+            conversation.updatedAt = .now
             try? context.save()
             self.streamingConversationIDs.remove(convID)
             self.activeTasks[convID] = nil

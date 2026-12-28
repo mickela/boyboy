@@ -16,6 +16,7 @@ public struct InspectorView: View {
     public enum InspectorTab: String, CaseIterable, Identifiable {
         case parameters = "Params"
         case context = "Context"
+        case tools = "Tools"
         case api = "API"
         case info = "Info"
 
@@ -43,6 +44,8 @@ public struct InspectorView: View {
                 parametersTab
             case .context:
                 contextTab
+            case .tools:
+                toolsTab
             case .api:
                 apiInspectorTab
             case .info:
@@ -302,6 +305,98 @@ public struct InspectorView: View {
                             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                         }
                     }
+                }
+            }
+            .padding(14)
+        }
+    }
+
+    // MARK: - Tools Tab
+
+    private var toolsTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Agent Tools")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Read-Only") {
+                        conversation.enabledToolNames = Set(
+                            ToolRegistry.allTools.filter { !$0.requiresApproval }.map(\.name)
+                        )
+                        try? modelContext.save()
+                    }
+                    .font(.caption)
+                    .buttonStyle(.link)
+
+                    Button("Clear") {
+                        conversation.enabledToolNames = []
+                        try? modelContext.save()
+                    }
+                    .font(.caption)
+                    .buttonStyle(.link)
+                }
+
+                Text("Enable local tools for models that support Ollama tool calling (e.g., qwen2.5, llama3.1+, mistral).")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+
+                ForEach(ToolRegistry.allTools) { tool in
+                    let isOn = Binding<Bool>(
+                        get: { conversation.enabledToolNames.contains(tool.name) },
+                        set: { enabled in
+                            var current = conversation.enabledToolNames
+                            if enabled {
+                                current.insert(tool.name)
+                            } else {
+                                current.remove(tool.name)
+                            }
+                            conversation.enabledToolNames = current
+                            try? modelContext.save()
+                        }
+                    )
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: isOn) {
+                            HStack(spacing: 6) {
+                                Image(systemName: tool.iconName)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.accentColor)
+                                Text(tool.displayName)
+                                    .font(.subheadline.weight(.medium))
+                                if tool.requiresApproval {
+                                    Text("Approval")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 2)
+                                        .background(Color.orange.opacity(0.18), in: Capsule())
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                        Text(tool.summary)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 22)
+                    }
+                    .padding(10)
+                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                }
+
+                if let folder = conversation.project?.folderPath, !folder.isEmpty {
+                    GroupBox("Linked Project Folder") {
+                        Text(folder)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    Button("Link Project Folder in Knowledge...") {
+                        appState.selectedSection = .knowledge
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
             .padding(14)

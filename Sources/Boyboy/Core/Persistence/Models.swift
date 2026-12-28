@@ -179,6 +179,7 @@ public final class Conversation {
     public var jsonMode: Bool
     public var isPinned: Bool
     public var activeLeafID: UUID?
+    public var enabledToolsCSV: String = ""
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -244,6 +245,15 @@ public final class Conversation {
         }
     }
 
+    public var enabledToolNames: Set<String> {
+        get {
+            Set(enabledToolsCSV.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+        }
+        set {
+            enabledToolsCSV = newValue.sorted().joined(separator: ",")
+        }
+    }
+
     /// Returns the active linear conversation path from root to activeLeafID.
     public func activeBranchMessages() -> [Message] {
         guard !messages.isEmpty else { return [] }
@@ -306,6 +316,8 @@ public final class Message {
     public var tokensPerSecond: Double?
     public var durationMs: Int?
     public var attachmentsJSON: Data?
+    public var toolName: String?
+    public var toolCallsJSON: Data?
     public var createdAt: Date
 
     public var conversation: Conversation?
@@ -318,6 +330,8 @@ public final class Message {
         parentID: UUID? = nil,
         modelName: String? = nil,
         attachments: [MessageAttachment] = [],
+        toolName: String? = nil,
+        toolCallsJSON: Data? = nil,
         conversation: Conversation? = nil,
         createdAt: Date = .now
     ) {
@@ -328,6 +342,8 @@ public final class Message {
         self.parentID = parentID
         self.modelName = modelName
         self.attachmentsJSON = attachments.isEmpty ? nil : try? JSONEncoder().encode(attachments)
+        self.toolName = toolName
+        self.toolCallsJSON = toolCallsJSON
         self.conversation = conversation
         self.createdAt = createdAt
     }
@@ -407,6 +423,7 @@ public final class Automation {
     public var dailyMinute: Int
     public var isEnabled: Bool
     public var projectID: UUID?
+    public var enabledToolsCSV: String = ""
     public var lastRunAt: Date?
     public var nextRunAt: Date?
     public var createdAt: Date
@@ -452,6 +469,15 @@ public final class Automation {
     public var scheduleType: AutomationScheduleType {
         get { AutomationScheduleType(rawValue: scheduleTypeRaw) ?? .interval }
         set { scheduleTypeRaw = newValue.rawValue }
+    }
+
+    public var enabledToolNames: Set<String> {
+        get {
+            Set(enabledToolsCSV.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+        }
+        set {
+            enabledToolsCSV = newValue.sorted().joined(separator: ",")
+        }
     }
 
     public var scheduleDescription: String {

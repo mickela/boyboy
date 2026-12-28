@@ -146,4 +146,42 @@ struct BoyboyTests {
         #expect(ranked.first?.chunkIndex == 0)
         #expect((ranked.first?.score ?? 0) > 0.9)
     }
+
+    @Test("ToolRegistry reads/searches project files and blocks path traversal")
+    func toolRegistryFileOperationsAndSecurity() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("boyboy-tool-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let noteURL = tmpDir.appendingPathComponent("notes.md")
+        try "Boyboy runs local Ollama models fast.".write(to: noteURL, atomically: true, encoding: .utf8)
+
+        let ctx = ToolExecutionContext(projectFolderPath: tmpDir.path)
+
+        let listResult = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(name: "list_project_files", arguments: [:])),
+            context: ctx
+        )
+        #expect(listResult.contains("notes.md"))
+
+        let readResult = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(name: "read_file", arguments: ["path": .string("notes.md")])),
+            context: ctx
+        )
+        #expect(readResult.contains("local Ollama models"))
+
+        let searchResult = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(name: "search_files", arguments: ["query": .string("ollama")])),
+            context: ctx
+        )
+        #expect(searchResult.contains("notes.md:1:"))
+
+        // Path traversal must be blocked
+        let escapeResult = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(name: "read_file", arguments: ["path": .string("../../etc/passwd")])),
+            context: ctx
+        )
+        #expect(escapeResult.contains("escapes the linked project folder"))
+    }
 }

@@ -212,6 +212,7 @@ private struct CreateAutomationSheet: View {
     @State private var intervalMinutes: Int = 60
     @State private var dailyHour: Int = 9
     @State private var dailyMinute: Int = 0
+    @State private var selectedTools: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -256,6 +257,18 @@ private struct CreateAutomationSheet: View {
                 Section("System Prompt (Optional)") {
                     TextField("Optional instructions...", text: $systemPrompt)
                 }
+
+                Section("Read-Only Agent Tools (Optional)") {
+                    ForEach(ToolRegistry.allTools.filter { !$0.requiresApproval }) { tool in
+                        Toggle(tool.displayName, isOn: Binding(
+                            get: { selectedTools.contains(tool.name) },
+                            set: { enabled in
+                                if enabled { selectedTools.insert(tool.name) }
+                                else { selectedTools.remove(tool.name) }
+                            }
+                        ))
+                    }
+                }
             }
             .formStyle(.grouped)
 
@@ -276,6 +289,7 @@ private struct CreateAutomationSheet: View {
                         isEnabled: true,
                         projectID: selectedProjectID
                     )
+                    automation.enabledToolNames = selectedTools
                     onCreate(automation)
                     dismiss()
                 }

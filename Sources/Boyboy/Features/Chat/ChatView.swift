@@ -105,6 +105,14 @@ public struct ChatView: View {
                     }
                 }
 
+                // Inline Tool Approval Card (for sensitive tools like run_shell)
+                if let pending = appState.pendingToolApproval,
+                   pending.conversationID == conversation.id {
+                    toolApprovalCard(pending)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 8)
+                }
+
                 // Floating rounded pill composer (AGY-style)
                 composerBar
                     .padding(.horizontal, 24)
@@ -176,6 +184,21 @@ public struct ChatView: View {
                 .help("Project Knowledge RAG is active for this chat")
             }
 
+            if !conversation.enabledToolNames.isEmpty {
+                Button {
+                    appState.showInspector = true
+                } label: {
+                    Label("Tools • \(conversation.enabledToolNames.count)", systemImage: "wrench.and.screwdriver.fill")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.purple)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.purple.opacity(0.15), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Agent tools are enabled for this chat")
+            }
+
             Button {
                 appState.isCompareMode.toggle()
             } label: {
@@ -208,6 +231,48 @@ public struct ChatView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
+    }
+
+    // MARK: - Tool Approval Card
+
+    private func toolApprovalCard(_ pending: PendingToolApproval) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.shield.fill")
+                    .foregroundStyle(.orange)
+                Text("Tool Approval Required: \(pending.toolCall.function.name)")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+            }
+
+            Text(pending.description)
+                .font(.system(size: 12, design: .monospaced))
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                .textSelection(.enabled)
+
+            HStack {
+                Spacer()
+                Button("Deny", role: .destructive) {
+                    appState.resolveToolApproval(approved: false)
+                }
+                .buttonStyle(.bordered)
+
+                Button("Approve & Run") {
+                    appState.resolveToolApproval(approved: true)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(14)
+        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+        )
+        .frame(maxWidth: 820)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Empty State
@@ -482,6 +547,7 @@ private struct MessageRowView: View {
     let onSelectSibling: (UUID) -> Void
 
     @State private var showThinking = false
+    @State private var showToolOutput = false
     @State private var copied = false
 
     private var siblings: [Message] {
@@ -496,6 +562,8 @@ private struct MessageRowView: View {
         VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 6) {
             if message.role == .user {
                 userBubble
+            } else if message.role == .tool {
+                toolResultCard
             } else {
                 assistantBlock
             }
@@ -672,6 +740,27 @@ private struct MessageRowView: View {
                 }
             }
 
+            if let toolCallsData = message.toolCallsJSON,
+               let calls = try? JSONDecoder().decode([OllamaToolCall].self, from: toolCallsData),
+               !calls.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(calls) { call in
+                        HStack(spacing: 6) {
+                            Image(systemName: "wrench.and.screwdriver")
+                                .font(.caption2)
+                                .foregroundStyle(.purple)
+                            Text("\(call.function.name)(\(call.argumentsSummary))")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
+
             if message.content.isEmpty && isStreaming {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
@@ -679,10 +768,43 @@ private struct MessageRowView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-            } else {
+            } else if !message.content.isEmpty {
                 MarkdownRendererView(content: message.content)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var toolResultCard: some View {
+        DisclosureGroup(isExpanded: $showToolOutput) {
+            ScrollView {
+                Text(message.content)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 220)
+            .padding(8)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "terminal.fill")
+                    .font(.caption)
+                    .foregroundStyle(.purple)
+                Text("Tool Output: \(message.toolName ?? "tool")")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text("(\(message.content.count) chars)")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(10)
+        .background(Color.purple.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.purple.opacity(0.18), lineWidth: 1)
+        )
     }
 }
