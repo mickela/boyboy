@@ -93,6 +93,17 @@ public struct ChatView: View {
                         .frame(maxWidth: 820)
                         .frame(maxWidth: .infinity)
                     }
+                    .defaultScrollAnchor(.bottom)
+                    .onAppear {
+                        Task { @MainActor in
+                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                        }
+                    }
+                    .onChange(of: conversation.id) { _, _ in
+                        Task { @MainActor in
+                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                        }
+                    }
                     .onChange(of: activeMessages.last?.content) { _, _ in
                         withAnimation(.easeOut(duration: 0.15)) {
                             proxy.scrollTo("bottom-anchor", anchor: .bottom)
