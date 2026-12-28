@@ -176,6 +176,8 @@ private struct RootContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        case .knowledge:
+            KnowledgeView()
         case .automations:
             AutomationsView()
         case .models:

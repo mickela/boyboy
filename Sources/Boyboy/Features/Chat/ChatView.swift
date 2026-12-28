@@ -159,6 +159,23 @@ public struct ChatView: View {
 
             Spacer()
 
+            if let project = conversation.project,
+               project.ragEnabled,
+               !project.knowledgeDocuments.isEmpty {
+                Button {
+                    appState.showInspector = true
+                } label: {
+                    Label("RAG • \(project.knowledgeDocuments.count)", systemImage: "books.vertical.fill")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.green.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Project Knowledge RAG is active for this chat")
+            }
+
             Button {
                 appState.isCompareMode.toggle()
             } label: {

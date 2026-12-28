@@ -4,6 +4,7 @@ import SwiftUI
 
 public enum SidebarSection: Hashable, Sendable {
     case chat
+    case knowledge
     case automations
     case models
     case presets
@@ -56,6 +57,12 @@ public final class AppState {
         }
     }
 
+    public var defaultEmbeddingModel: String {
+        didSet {
+            UserDefaults.standard.set(defaultEmbeddingModel, forKey: "boyboy.defaultEmbeddingModel")
+        }
+    }
+
     public var appearance: AppAppearance {
         didSet {
             UserDefaults.standard.set(appearance.rawValue, forKey: "boyboy.appearance")
@@ -84,16 +91,19 @@ public final class AppState {
 
     // Streaming Tasks per Conversation
     public var streamingConversationIDs: Set<UUID> = []
+    public var lastRetrievedChunksByConversation: [UUID: [RetrievedChunk]] = [:]
     private var activeTasks: [UUID: Task<Void, Never>] = [:]
 
     public init() {
         let savedURL = UserDefaults.standard.string(forKey: "boyboy.ollamaBaseURL") ?? "http://localhost:11434"
         let savedModel = UserDefaults.standard.string(forKey: "boyboy.defaultModel") ?? ""
+        let savedEmbeddingModel = UserDefaults.standard.string(forKey: "boyboy.defaultEmbeddingModel") ?? "nomic-embed-text"
         let savedAppearance = UserDefaults.standard.string(forKey: "boyboy.appearance")
             .flatMap(AppAppearance.init(rawValue:)) ?? .dark
 
         self.ollamaBaseURL = savedURL
         self.defaultModel = savedModel
+        self.defaultEmbeddingModel = savedEmbeddingModel
         self.appearance = savedAppearance
         self.ollamaClient = OllamaClient(baseURLString: savedURL)
     }
@@ -114,6 +124,17 @@ public final class AppState {
 
             if defaultModel.isEmpty, let first = models.first?.name {
                 defaultModel = first
+            }
+
+            // Auto-detect an installed embedding model if current default isn't installed
+            let embeddingHints = ["embed", "nomic", "mxbai", "bge", "minilm", "arctic"]
+            let installedNames = models.map(\.name)
+            if !installedNames.contains(where: { $0.hasPrefix(defaultEmbeddingModel) }),
+               let detected = installedNames.first(where: { name in
+                   let lower = name.lowercased()
+                   return embeddingHints.contains(where: { lower.contains($0) })
+               }) {
+                defaultEmbeddingModel = detected
             }
         } catch {
             self.connectionStatus = .disconnected(reason: error.localizedDescription)
@@ -307,17 +328,57 @@ public final class AppState {
 
         let params = conversation.parameters
         let convID = conversation.id
+        let queryText = userMessage.content
+        let projectForRAG = conversation.project
+        let embeddingModelForRAG = defaultEmbeddingModel
         streamingConversationIDs.insert(convID)
 
         let task = Task { [weak self] in
             guard let self else { return }
             var capturedRequestJSON = "{}"
             var didComplete = false
+            var finalPayloads = payloads
+
+            // Retrieve local Project Knowledge (RAG) if enabled and indexed
+            if let project = projectForRAG,
+               project.ragEnabled,
+               !project.knowledgeDocuments.isEmpty,
+               !queryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                do {
+                    let retrieved = try await RetrievalEngine.retrieve(
+                        query: queryText,
+                        project: project,
+                        embeddingModel: embeddingModelForRAG,
+                        ollamaClient: ollamaClient,
+                        context: context
+                    )
+                    self.lastRetrievedChunksByConversation[convID] = retrieved
+                    if !retrieved.isEmpty {
+                        let ragBlock = RetrievalEngine.formatContextPrompt(chunks: retrieved)
+                        if let first = finalPayloads.first, first.role == "system" {
+                            finalPayloads[0] = OllamaChatMessagePayload(
+                                role: "system",
+                                content: first.content + "\n\n" + ragBlock
+                            )
+                        } else {
+                            finalPayloads.insert(
+                                OllamaChatMessagePayload(role: "system", content: ragBlock),
+                                at: 0
+                            )
+                        }
+                    }
+                } catch {
+                    self.lastRetrievedChunksByConversation[convID] = []
+                    self.activeErrorBanner = "RAG retrieval skipped: \(error.localizedDescription)"
+                }
+            } else {
+                self.lastRetrievedChunksByConversation[convID] = []
+            }
 
             do {
                 let stream = await ollamaClient.streamChat(
                     model: modelName,
-                    messages: payloads,
+                    messages: finalPayloads,
                     parameters: params
                 )
 

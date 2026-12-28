@@ -3,6 +3,7 @@ import SwiftData
 import SwiftUI
 
 public struct InspectorView: View {
+    @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \PromptPreset.createdAt) private var presets: [PromptPreset]
 
@@ -14,6 +15,7 @@ public struct InspectorView: View {
 
     public enum InspectorTab: String, CaseIterable, Identifiable {
         case parameters = "Params"
+        case context = "Context"
         case api = "API"
         case info = "Info"
 
@@ -39,6 +41,8 @@ public struct InspectorView: View {
             switch selectedTab {
             case .parameters:
                 parametersTab
+            case .context:
+                contextTab
             case .api:
                 apiInspectorTab
             case .info:
@@ -220,6 +224,87 @@ public struct InspectorView: View {
                     .font(.system(size: 12, design: .monospaced))
             }
             Slider(value: value, in: range, step: step)
+        }
+    }
+
+    // MARK: - Context / RAG Tab
+
+    private var contextTab: some View {
+        let project = conversation.project
+        let retrieved = appState.lastRetrievedChunksByConversation[conversation.id] ?? []
+
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                GroupBox("Project Knowledge (RAG)") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let project {
+                            Toggle("Use Project Knowledge", isOn: Binding(
+                                get: { project.ragEnabled },
+                                set: {
+                                    project.ragEnabled = $0
+                                    try? modelContext.save()
+                                }
+                            ))
+                            .font(.caption.weight(.medium))
+
+                            infoRow("Project", project.name)
+                            infoRow("Indexed Files", "\(project.knowledgeDocuments.count)")
+                            infoRow("Top-K Chunks", "\(project.ragTopK)")
+
+                            Button("Manage Knowledge...") {
+                                appState.selectedSection = .knowledge
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        } else {
+                            Text("No project assigned.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Last Retrieved Chunks (\(retrieved.count))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    if retrieved.isEmpty {
+                        Text("Send a message in a project with indexed documents to see retrieved chunks and similarity scores here.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    } else {
+                        ForEach(retrieved) { chunk in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(chunk.documentName)
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text(String(format: "%.0f%%", chunk.score * 100))
+                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.green.opacity(0.18), in: Capsule())
+                                        .foregroundStyle(.green)
+                                }
+                                Text("Chunk #\(chunk.chunkIndex + 1)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                Text(chunk.content)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(5)
+                                    .textSelection(.enabled)
+                            }
+                            .padding(10)
+                            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                }
+            }
+            .padding(14)
         }
     }
 

@@ -196,6 +196,21 @@ public enum ChatStreamEvent: Sendable {
     case completed(metrics: ChatMetrics, statusCode: Int)
 }
 
+public struct OllamaEmbedRequest: Codable, Sendable {
+    public let model: String
+    public let input: [String]
+
+    public init(model: String, input: [String]) {
+        self.model = model
+        self.input = input
+    }
+}
+
+public struct OllamaEmbedResponse: Codable, Sendable {
+    public let model: String?
+    public let embeddings: [[Float]]
+}
+
 public enum OllamaClientError: LocalizedError, Sendable {
     case invalidBaseURL(String)
     case httpError(statusCode: Int, message: String)

@@ -88,6 +88,28 @@ public enum AutomationRunStatus: String, Codable, Sendable {
     case failed
 }
 
+public struct RetrievedChunk: Codable, Sendable, Identifiable, Equatable {
+    public var id: UUID
+    public var documentName: String
+    public var chunkIndex: Int
+    public var content: String
+    public var score: Float
+
+    public init(
+        id: UUID = UUID(),
+        documentName: String,
+        chunkIndex: Int,
+        content: String,
+        score: Float
+    ) {
+        self.id = id
+        self.documentName = documentName
+        self.chunkIndex = chunkIndex
+        self.content = content
+        self.score = score
+    }
+}
+
 // MARK: - SwiftData Entities (SQLite-backed)
 
 @Model
@@ -98,11 +120,16 @@ public final class Project {
     public var folderPath: String?
     public var defaultModel: String?
     public var systemPrompt: String
+    public var ragEnabled: Bool = true
+    public var ragTopK: Int = 5
     public var createdAt: Date
     public var updatedAt: Date
 
     @Relationship(deleteRule: .cascade, inverse: \Conversation.project)
     public var conversations: [Conversation] = []
+
+    @Relationship(deleteRule: .cascade, inverse: \KnowledgeDocument.project)
+    public var knowledgeDocuments: [KnowledgeDocument] = []
 
     public init(
         id: UUID = UUID(),
@@ -111,6 +138,8 @@ public final class Project {
         folderPath: String? = nil,
         defaultModel: String? = nil,
         systemPrompt: String = "",
+        ragEnabled: Bool = true,
+        ragTopK: Int = 5,
         createdAt: Date = .now,
         updatedAt: Date = .now
     ) {
@@ -120,6 +149,8 @@ public final class Project {
         self.folderPath = folderPath
         self.defaultModel = defaultModel
         self.systemPrompt = systemPrompt
+        self.ragEnabled = ragEnabled
+        self.ragTopK = ragTopK
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -543,5 +574,78 @@ public final class RequestLog {
         self.tokensPerSecond = tokensPerSecond
         self.conversation = conversation
         self.createdAt = createdAt
+    }
+}
+
+@Model
+public final class KnowledgeDocument {
+    @Attribute(.unique) public var id: UUID
+    public var filename: String
+    public var sourcePath: String?
+    public var fileSize: Int64
+    public var chunkCount: Int
+    public var embeddingModel: String
+    public var indexedAt: Date
+
+    public var project: Project?
+
+    @Relationship(deleteRule: .cascade, inverse: \KnowledgeChunk.document)
+    public var chunks: [KnowledgeChunk] = []
+
+    public init(
+        id: UUID = UUID(),
+        filename: String,
+        sourcePath: String? = nil,
+        fileSize: Int64 = 0,
+        chunkCount: Int = 0,
+        embeddingModel: String,
+        project: Project? = nil,
+        indexedAt: Date = .now
+    ) {
+        self.id = id
+        self.filename = filename
+        self.sourcePath = sourcePath
+        self.fileSize = fileSize
+        self.chunkCount = chunkCount
+        self.embeddingModel = embeddingModel
+        self.project = project
+        self.indexedAt = indexedAt
+    }
+
+    public var formattedSize: String {
+        ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file)
+    }
+}
+
+@Model
+public final class KnowledgeChunk {
+    @Attribute(.unique) public var id: UUID
+    public var projectID: UUID
+    public var documentName: String
+    public var chunkIndex: Int
+    public var content: String
+    public var embeddingData: Data
+    public var embeddingDimension: Int
+
+    public var document: KnowledgeDocument?
+
+    public init(
+        id: UUID = UUID(),
+        projectID: UUID,
+        documentName: String,
+        chunkIndex: Int,
+        content: String,
+        embeddingData: Data,
+        embeddingDimension: Int,
+        document: KnowledgeDocument? = nil
+    ) {
+        self.id = id
+        self.projectID = projectID
+        self.documentName = documentName
+        self.chunkIndex = chunkIndex
+        self.content = content
+        self.embeddingData = embeddingData
+        self.embeddingDimension = embeddingDimension
+        self.document = document
     }
 }

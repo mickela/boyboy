@@ -7,6 +7,7 @@ public struct SidebarView: View {
 
     @Query(sort: \Project.updatedAt, order: .reverse) private var projects: [Project]
     @Query private var automations: [Automation]
+    @Query private var knowledgeDocuments: [KnowledgeDocument]
 
     @State private var showNewProjectAlert = false
     @State private var newProjectName = ""
@@ -42,6 +43,12 @@ public struct SidebarView: View {
                 .buttonStyle(.plain)
                 .padding(.bottom, 6)
 
+                sidebarNavButton(
+                    title: "Knowledge",
+                    icon: "books.vertical",
+                    section: .knowledge,
+                    badge: knowledgeDocuments.isEmpty ? nil : "\(knowledgeDocuments.count)"
+                )
                 sidebarNavButton(
                     title: "Automations",
                     icon: "clock.arrow.2.circlepath",

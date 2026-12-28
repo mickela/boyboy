@@ -167,6 +167,22 @@ public actor OllamaClient {
         }
     }
 
+    // MARK: - Embeddings (/api/embed)
+
+    public func embed(model: String, inputs: [String]) async throws -> [[Float]] {
+        guard !inputs.isEmpty else { return [] }
+        let url = try endpointURL("/api/embed")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(OllamaEmbedRequest(model: model, input: inputs))
+
+        let (data, response) = try await performDataRequest(request)
+        try validateHTTP(response: response, data: data)
+        let decoded = try JSONDecoder().decode(OllamaEmbedResponse.self, from: data)
+        return decoded.embeddings
+    }
+
     // MARK: - Model Management (Pull & Delete)
 
     public func pullModel(name: String) -> AsyncThrowingStream<OllamaPullProgress, Error> {

@@ -9,7 +9,9 @@ public enum DatabaseStore {
         PromptPreset.self,
         Automation.self,
         AutomationRun.self,
-        RequestLog.self
+        RequestLog.self,
+        KnowledgeDocument.self,
+        KnowledgeChunk.self
     ])
 
     /// Predictable SQLite database file path in Application Support.

@@ -76,4 +76,74 @@ struct BoyboyTests {
         #expect(projects.first?.name == "General")
         #expect(presets.count == 3)
     }
+
+    @Test("VectorMath packs/unpacks floats and computes vDSP cosine similarity")
+    func vectorMathCosineSimilarity() {
+        let a: [Float] = [1.0, 0.0, 0.0, 0.0]
+        let b: [Float] = [1.0, 0.0, 0.0, 0.0]
+        let c: [Float] = [0.0, 1.0, 0.0, 0.0]
+
+        let packed = VectorMath.pack(a)
+        let unpacked = VectorMath.unpack(packed)
+        #expect(unpacked == a)
+
+        let sameScore = VectorMath.cosineSimilarity(a, b)
+        let orthoScore = VectorMath.cosineSimilarity(a, c)
+        #expect(abs(sameScore - 1.0) < 0.0001)
+        #expect(abs(orthoScore) < 0.0001)
+    }
+
+    @Test("TextChunker splits long text with overlap")
+    func textChunkerSplitsWithOverlap() {
+        let paragraph = String(repeating: "SwiftData SQLite vector search. ", count: 30)
+        let chunks = TextChunker.chunk(paragraph, maxCharacters: 250, overlap: 40)
+        #expect(chunks.count >= 3)
+        #expect(chunks.allSatisfy { $0.count <= 250 })
+    }
+
+    @Test("RetrievalEngine ranks chunks by cosine similarity")
+    @MainActor
+    func retrievalEngineRanking() throws {
+        let container = try DatabaseStore.makeContainer(inMemory: true)
+        let context = container.mainContext
+
+        let project = Project(name: "RAG Project")
+        context.insert(project)
+
+        let doc = KnowledgeDocument(filename: "spec.md", chunkCount: 2, embeddingModel: "nomic-embed-text", project: project)
+        context.insert(doc)
+
+        let chunkHigh = KnowledgeChunk(
+            projectID: project.id,
+            documentName: "spec.md",
+            chunkIndex: 0,
+            content: "Ollama runs LLMs locally on Apple Silicon.",
+            embeddingData: VectorMath.pack([0.95, 0.05, 0.0]),
+            embeddingDimension: 3,
+            document: doc
+        )
+        let chunkLow = KnowledgeChunk(
+            projectID: project.id,
+            documentName: "spec.md",
+            chunkIndex: 1,
+            content: "Unrelated cooking recipe.",
+            embeddingData: VectorMath.pack([0.0, 0.0, 1.0]),
+            embeddingDimension: 3,
+            document: doc
+        )
+        context.insert(chunkHigh)
+        context.insert(chunkLow)
+        try context.save()
+
+        let ranked = RetrievalEngine.rankChunks(
+            queryEmbedding: [1.0, 0.0, 0.0],
+            chunks: [chunkLow, chunkHigh],
+            topK: 2,
+            minScore: 0.1
+        )
+        #expect(ranked.count == 1)
+        #expect(ranked.first?.documentName == "spec.md")
+        #expect(ranked.first?.chunkIndex == 0)
+        #expect((ranked.first?.score ?? 0) > 0.9)
+    }
 }
