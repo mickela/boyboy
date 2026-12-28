@@ -167,6 +167,7 @@ public struct ChatView: View {
                         .lineLimit(1)
                 }
                 .font(.system(size: 13))
+                .padding(.horizontal, 10)
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
