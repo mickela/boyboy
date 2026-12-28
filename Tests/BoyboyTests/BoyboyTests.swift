@@ -232,4 +232,31 @@ struct BoyboyTests {
         #expect(results.first?.url == "https://ollama.com/docs")
         #expect(results.first?.snippet == "Run large language models locally on macOS.")
     }
+
+    @Test("NotificationPreferences filters event kinds accurately")
+    func notificationPreferencesFiltering() {
+        let disabled = NotificationPreferences(
+            enabled: false,
+            onlyWhenInBackground: true,
+            onPermissionNeeded: true,
+            onMessageAnswered: true,
+            onTaskCompleted: true,
+            sound: .glass
+        )
+        #expect(!disabled.allows(.permissionNeeded))
+        #expect(!disabled.allows(.messageAnswered))
+        #expect(!disabled.allows(.taskCompleted))
+
+        let selective = NotificationPreferences(
+            enabled: true,
+            onlyWhenInBackground: true,
+            onPermissionNeeded: true,
+            onMessageAnswered: false,
+            onTaskCompleted: true,
+            sound: .hero
+        )
+        #expect(selective.allows(.permissionNeeded))
+        #expect(!selective.allows(.messageAnswered))
+        #expect(selective.allows(.taskCompleted))
+    }
 }

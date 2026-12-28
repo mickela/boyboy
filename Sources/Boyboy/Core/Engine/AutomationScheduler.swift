@@ -1,16 +1,17 @@
 import Foundation
 import SwiftData
-import UserNotifications
 
 @MainActor
 @Observable
 public final class AutomationScheduler {
     public var runningAutomationIDs: Set<UUID> = []
     private var tickerTask: Task<Void, Never>?
+    private weak var appState: AppState?
 
     public init() {}
 
-    public func start(modelContainer: ModelContainer, ollamaClient: OllamaClient) {
+    public func start(modelContainer: ModelContainer, ollamaClient: OllamaClient, appState: AppState? = nil) {
+        self.appState = appState
         guard tickerTask == nil else { return }
 
         tickerTask = Task { [weak self] in
@@ -212,18 +213,19 @@ public final class AutomationScheduler {
     }
 
     private func postNotification(title: String, body: String) {
-        // Only post UNUserNotificationCenter alerts when running as a bundled .app
-        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
-        Task {
-            let center = UNUserNotificationCenter.current()
-            let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
-            guard granted else { return }
-            let content = UNMutableNotificationContent()
-            content.title = title
-            content.body = body
-            content.sound = .default
-            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-            try? await center.add(request)
-        }
+        let prefs = appState?.notificationPreferences ?? NotificationPreferences(
+            enabled: true,
+            onlyWhenInBackground: false,
+            onPermissionNeeded: true,
+            onMessageAnswered: true,
+            onTaskCompleted: true,
+            sound: .glass
+        )
+        NotificationService.shared.notify(
+            kind: .taskCompleted,
+            title: title,
+            body: body,
+            preferences: prefs
+        )
     }
 }

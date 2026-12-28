@@ -405,7 +405,7 @@ public struct KnowledgeView: View {
 
         indexTask = Task {
             do {
-                _ = try await RetrievalEngine.indexFiles(
+                let indexed = try await RetrievalEngine.indexFiles(
                     urls: urls,
                     project: project,
                     embeddingModel: model,
@@ -416,6 +416,14 @@ public struct KnowledgeView: View {
                     if progress.totalFiles > 0 {
                         indexProgressFraction = Double(progress.completedFiles) / Double(progress.totalFiles)
                     }
+                }
+                if indexed > 0 {
+                    NotificationService.shared.notify(
+                        kind: .taskCompleted,
+                        title: "Indexing Complete",
+                        body: "Indexed \(indexed) file(s) into \"\(project.name)\" knowledge.",
+                        preferences: appState.notificationPreferences
+                    )
                 }
             } catch {
                 if !Task.isCancelled {

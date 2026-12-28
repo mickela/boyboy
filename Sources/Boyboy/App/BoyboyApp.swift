@@ -32,6 +32,10 @@ public struct BoyboyApp: App {
                 .frame(minWidth: 960, minHeight: 620)
                 .task {
                     DatabaseStore.seedDefaultsIfNeeded(context: modelContainer.mainContext)
+                    NotificationService.shared.configure()
+                    if appState.notificationsEnabled {
+                        NotificationService.shared.requestPermission()
+                    }
                     quickLauncher.configure(appState: appState, modelContainer: modelContainer)
                     if appState.quickLauncherEnabled {
                         hotKeyManager.registerOptionSpace {
@@ -39,7 +43,7 @@ public struct BoyboyApp: App {
                         }
                     }
                     await appState.refreshOllama()
-                    scheduler.start(modelContainer: modelContainer, ollamaClient: appState.ollamaClient)
+                    scheduler.start(modelContainer: modelContainer, ollamaClient: appState.ollamaClient, appState: appState)
                 }
                 .onChange(of: appState.quickLauncherEnabled) { _, enabled in
                     if enabled {

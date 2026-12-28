@@ -81,6 +81,45 @@ public struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section("Desktop Notifications & Sounds") {
+                    Toggle("Enable Desktop Notifications", isOn: $state.notificationsEnabled)
+
+                    if state.notificationsEnabled {
+                        Toggle("Only notify when Boyboy is in background", isOn: $state.notifyOnlyWhenInBackground)
+                        Toggle("When permission is required (e.g. shell commands)", isOn: $state.notifyOnPermissionNeeded)
+                        Toggle("When a message is answered", isOn: $state.notifyOnMessageAnswered)
+                        Toggle("When a task, download, or automation finishes", isOn: $state.notifyOnTaskCompleted)
+
+                        HStack(spacing: 10) {
+                            Picker("Notification Sound", selection: $state.notificationSound) {
+                                ForEach(NotificationSoundOption.allCases) { option in
+                                    Text(option.rawValue).tag(option)
+                                }
+                            }
+
+                            Button {
+                                state.notificationSound.preview()
+                            } label: {
+                                Label("Preview", systemImage: "speaker.wave.2")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        Button("Send Test Notification") {
+                            NotificationService.shared.notify(
+                                kind: .taskCompleted,
+                                title: "Boyboy Test Notification",
+                                body: "Sound: \(state.notificationSound.rawValue) — Desktop notifications are working!",
+                                preferences: state.notificationPreferences,
+                                forceForeground: true
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+
                 Section("Local SQLite Database") {
                     LabeledContent("File Path") {
                         Text(DatabaseStore.databaseURL.path)

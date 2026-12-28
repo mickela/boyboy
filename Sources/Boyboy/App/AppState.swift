@@ -127,6 +127,54 @@ public final class AppState {
         }
     }
 
+    // Desktop Notification Preferences
+    public var notificationsEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(notificationsEnabled, forKey: "boyboy.notificationsEnabled")
+        }
+    }
+
+    public var notifyOnlyWhenInBackground: Bool {
+        didSet {
+            UserDefaults.standard.set(notifyOnlyWhenInBackground, forKey: "boyboy.notifyOnlyWhenInBackground")
+        }
+    }
+
+    public var notifyOnPermissionNeeded: Bool {
+        didSet {
+            UserDefaults.standard.set(notifyOnPermissionNeeded, forKey: "boyboy.notifyOnPermissionNeeded")
+        }
+    }
+
+    public var notifyOnMessageAnswered: Bool {
+        didSet {
+            UserDefaults.standard.set(notifyOnMessageAnswered, forKey: "boyboy.notifyOnMessageAnswered")
+        }
+    }
+
+    public var notifyOnTaskCompleted: Bool {
+        didSet {
+            UserDefaults.standard.set(notifyOnTaskCompleted, forKey: "boyboy.notifyOnTaskCompleted")
+        }
+    }
+
+    public var notificationSound: NotificationSoundOption {
+        didSet {
+            UserDefaults.standard.set(notificationSound.rawValue, forKey: "boyboy.notificationSound")
+        }
+    }
+
+    public var notificationPreferences: NotificationPreferences {
+        NotificationPreferences(
+            enabled: notificationsEnabled,
+            onlyWhenInBackground: notifyOnlyWhenInBackground,
+            onPermissionNeeded: notifyOnPermissionNeeded,
+            onMessageAnswered: notifyOnMessageAnswered,
+            onTaskCompleted: notifyOnTaskCompleted,
+            sound: notificationSound
+        )
+    }
+
     // Navigation & Layout
     public var selectedSection: SidebarSection = .chat
     public var selectedConversationID: UUID?
@@ -165,6 +213,13 @@ public final class AppState {
         let savedFontSize = UserDefaults.standard.object(forKey: "boyboy.chatFontSize") as? Double ?? 14.5
         let savedLineSpacing = UserDefaults.standard.object(forKey: "boyboy.chatLineSpacing") as? Double ?? 7.5
         let savedQuickLauncher = UserDefaults.standard.object(forKey: "boyboy.quickLauncherEnabled") as? Bool ?? true
+        let savedNotifEnabled = UserDefaults.standard.object(forKey: "boyboy.notificationsEnabled") as? Bool ?? true
+        let savedNotifBgOnly = UserDefaults.standard.object(forKey: "boyboy.notifyOnlyWhenInBackground") as? Bool ?? true
+        let savedNotifPerm = UserDefaults.standard.object(forKey: "boyboy.notifyOnPermissionNeeded") as? Bool ?? true
+        let savedNotifMsg = UserDefaults.standard.object(forKey: "boyboy.notifyOnMessageAnswered") as? Bool ?? true
+        let savedNotifTask = UserDefaults.standard.object(forKey: "boyboy.notifyOnTaskCompleted") as? Bool ?? true
+        let savedNotifSound = UserDefaults.standard.string(forKey: "boyboy.notificationSound")
+            .flatMap(NotificationSoundOption.init(rawValue:)) ?? .glass
 
         self.ollamaBaseURL = savedURL
         self.defaultModel = savedModel
@@ -174,6 +229,12 @@ public final class AppState {
         self.chatFontSize = savedFontSize
         self.chatLineSpacing = savedLineSpacing
         self.quickLauncherEnabled = savedQuickLauncher
+        self.notificationsEnabled = savedNotifEnabled
+        self.notifyOnlyWhenInBackground = savedNotifBgOnly
+        self.notifyOnPermissionNeeded = savedNotifPerm
+        self.notifyOnMessageAnswered = savedNotifMsg
+        self.notifyOnTaskCompleted = savedNotifTask
+        self.notificationSound = savedNotifSound
         self.ollamaClient = OllamaClient(baseURLString: savedURL)
     }
 
@@ -279,6 +340,12 @@ public final class AppState {
 
     private func requestToolApproval(conversationID: UUID, call: OllamaToolCall) async -> Bool {
         let desc = "\(call.function.name)(\(call.argumentsSummary))"
+        NotificationService.shared.notify(
+            kind: .permissionNeeded,
+            title: "Permission Required",
+            body: "Boyboy wants to run: \(desc)",
+            preferences: notificationPreferences
+        )
         return await withCheckedContinuation { continuation in
             self.pendingToolApproval = PendingToolApproval(
                 conversationID: conversationID,
@@ -613,6 +680,19 @@ public final class AppState {
             try? context.save()
             self.streamingConversationIDs.remove(convID)
             self.activeTasks[convID] = nil
+
+            if !Task.isCancelled,
+               let latestReply = conversation.activeBranchMessages().last,
+               latestReply.role == .assistant,
+               !latestReply.content.isEmpty {
+                NotificationService.shared.notify(
+                    kind: .messageAnswered,
+                    title: conversation.title,
+                    body: String(latestReply.content.prefix(140)),
+                    preferences: self.notificationPreferences
+                )
+            }
+
             await self.refreshRunningModels()
         }
 
@@ -640,6 +720,12 @@ public final class AppState {
                 }
                 self.pullStatusText = "Completed"
                 self.pullProgress = 1.0
+                NotificationService.shared.notify(
+                    kind: .taskCompleted,
+                    title: "Model Ready",
+                    body: "\(trimmed) has finished downloading in Ollama.",
+                    preferences: self.notificationPreferences
+                )
                 await self.refreshOllama()
                 try? await Task.sleep(for: .seconds(1))
                 self.pullingModelName = nil
