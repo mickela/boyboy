@@ -18,8 +18,11 @@ public struct BoyboyApp: App {
             fatalError("Failed to initialize Boyboy SQLite database: \(error)")
         }
 
-        // Ensure macOS brings the window to front when launched from CLI or .app
+        // Ensure macOS brings the window to front and displays the Boyboy Dock icon immediately
         NSApplication.shared.setActivationPolicy(.regular)
+        if let appIcon = NSImage(named: "AppIconMark") ?? NSImage(named: "AppIcon") {
+            NSApplication.shared.applicationIconImage = appIcon
+        }
     }
 
     public var body: some Scene {
@@ -189,9 +192,18 @@ private struct RootContentView: View {
                 ChatView(conversation: conv)
             } else {
                 VStack(spacing: 16) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 40))
-                        .foregroundStyle(.secondary)
+                    if let logo = NSImage(named: "BoyboyLogo") {
+                        Image(nsImage: logo)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 120, height: 120)
+                            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                    } else {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 40))
+                            .foregroundStyle(.secondary)
+                    }
                     Text("Welcome to Boyboy")
                         .font(.title2.weight(.semibold))
                     Text("Your native macOS workspace, playground, and automation hub for Ollama.")

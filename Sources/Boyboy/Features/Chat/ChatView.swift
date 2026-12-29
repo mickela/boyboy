@@ -260,9 +260,18 @@ public struct ChatView: View {
     private var emptyConversationState: some View {
         VStack(spacing: 14) {
             Spacer().frame(height: 60)
-            Image(systemName: "sparkles")
-                .font(.system(size: 32))
-                .foregroundStyle(.secondary)
+            if let mark = NSImage(named: "AppIconMark") {
+                Image(nsImage: mark)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+            } else {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 32))
+                    .foregroundStyle(.secondary)
+            }
             Text("Start a conversation in \(conversation.project?.name ?? "Boyboy")")
                 .font(.title3.weight(.semibold))
             Text(
