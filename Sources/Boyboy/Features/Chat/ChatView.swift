@@ -592,6 +592,29 @@ private struct MessageRowView: View {
     @State private var showToolOutput = false
     @State private var copied = false
 
+    private var decodedToolCalls: [OllamaToolCall] {
+        guard let data = message.toolCallsJSON,
+              let calls = try? JSONDecoder().decode([OllamaToolCall].self, from: data) else {
+            return []
+        }
+        return calls
+    }
+
+    private var copyableText: String {
+        var parts: [String] = []
+        if !decodedToolCalls.isEmpty {
+            let callsText = decodedToolCalls
+                .map { "\($0.function.name)(\($0.argumentsSummary))" }
+                .joined(separator: "\n")
+            parts.append(callsText)
+        }
+        let trimmedContent = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedContent.isEmpty {
+            parts.append(message.content)
+        }
+        return parts.joined(separator: "\n\n")
+    }
+
     private var siblings: [Message] {
         conversation.siblings(of: message)
     }
@@ -650,7 +673,7 @@ private struct MessageRowView: View {
 
                 Button {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(message.content, forType: .string)
+                    NSPasteboard.general.setString(copyableText, forType: .string)
                     copied = true
                     Task {
                         try? await Task.sleep(for: .seconds(1.2))
@@ -783,19 +806,30 @@ private struct MessageRowView: View {
                 }
             }
 
-            if let toolCallsData = message.toolCallsJSON,
-               let calls = try? JSONDecoder().decode([OllamaToolCall].self, from: toolCallsData),
-               !calls.isEmpty {
+            if !decodedToolCalls.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(calls) { call in
+                    ForEach(decodedToolCalls) { call in
+                        let callText = "\(call.function.name)(\(call.argumentsSummary))"
                         HStack(spacing: 6) {
                             Image(systemName: "wrench.and.screwdriver")
                                 .font(.caption2)
                                 .foregroundStyle(.purple)
-                            Text("\(call.function.name)(\(call.argumentsSummary))")
+                            Text(callText)
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                                .textSelection(.enabled)
+                                .lineLimit(3)
+                            Spacer(minLength: 4)
+                            Button {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(callText, forType: .string)
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Copy tool call")
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
