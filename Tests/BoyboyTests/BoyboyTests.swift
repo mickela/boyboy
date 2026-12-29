@@ -298,5 +298,18 @@ struct BoyboyTests {
             context: ctx
         )
         #expect(findResult.contains("AppIcon.appiconset/Contents.json"))
+
+        let copyResult = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(
+                name: "copy_file",
+                arguments: [
+                    "source_path": .string("\(tmpDir.path)/AppIcon.appiconset/Contents.json"),
+                    "destination_path": .string("\(tmpDir.path)/copied with spaces.json")
+                ]
+            )),
+            context: ctx
+        )
+        #expect(copyResult.contains("Successfully copied"))
+        #expect(FileManager.default.fileExists(atPath: "\(tmpDir.path)/copied with spaces.json"))
     }
 }

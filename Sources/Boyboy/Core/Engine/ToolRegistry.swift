@@ -43,6 +43,8 @@ public enum ToolRegistry {
         "find_files",
         "read_file",
         "search_files",
+        "unzip_archive",
+        "copy_file",
         "write_file",
         "run_shell"
     ]
@@ -141,6 +143,46 @@ public enum ToolRegistry {
                             "directory": .init(type: "string", description: "Optional directory path to search in (defaults to linked project folder).")
                         ],
                         required: ["query"]
+                    )
+                )
+            )
+        ),
+        BoyboyToolDescriptor(
+            name: "unzip_archive",
+            displayName: "Unzip Archive",
+            iconName: "doc.zipper",
+            summary: "Extracts a .zip file cleanly to a destination folder (handles spaces automatically, asks for approval).",
+            requiresApproval: true,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "unzip_archive",
+                    description: "Extract a .zip archive to a destination directory (creates the directory if needed and overwrites existing files). Always use this instead of run_shell for unzipping.",
+                    parameters: .init(
+                        properties: [
+                            "zip_path": .init(type: "string", description: "Full or ~ path to the .zip file (e.g. '~/Downloads/Untitled Design.zip')."),
+                            "destination_dir": .init(type: "string", description: "Full or ~ path to the folder where contents should be extracted.")
+                        ],
+                        required: ["zip_path", "destination_dir"]
+                    )
+                )
+            )
+        ),
+        BoyboyToolDescriptor(
+            name: "copy_file",
+            displayName: "Copy File",
+            iconName: "doc.on.doc",
+            summary: "Copies a file or folder to a destination path (overwrites if needed, asks for approval).",
+            requiresApproval: true,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "copy_file",
+                    description: "Copy a file or folder from source_path to destination_path (creates parent directories and overwrites existing file if present). Always use this instead of run_shell cp.",
+                    parameters: .init(
+                        properties: [
+                            "source_path": .init(type: "string", description: "Full or ~ path to the source file or folder."),
+                            "destination_path": .init(type: "string", description: "Full or ~ path to the destination file path (or destination folder).")
+                        ],
+                        required: ["source_path", "destination_path"]
                     )
                 )
             )
@@ -259,6 +301,18 @@ public enum ToolRegistry {
             return executeSearchFiles(
                 query: args["query"]?.stringValue ?? "",
                 directory: args["directory"]?.stringValue,
+                context: context
+            )
+        case "unzip_archive":
+            return await executeUnzipArchive(
+                zipPath: args["zip_path"]?.stringValue ?? "",
+                destinationDir: args["destination_dir"]?.stringValue ?? "",
+                context: context
+            )
+        case "copy_file":
+            return executeCopyFile(
+                sourcePath: args["source_path"]?.stringValue ?? "",
+                destinationPath: args["destination_path"]?.stringValue ?? "",
                 context: context
             )
         case "write_file":
@@ -471,6 +525,97 @@ public enum ToolRegistry {
             return String(text.prefix(limit)) + "\n\n[Truncated at \(limit) characters]"
         }
         return text
+    }
+
+    private static func executeUnzipArchive(
+        zipPath: String,
+        destinationDir: String,
+        context: ToolExecutionContext
+    ) async -> String {
+        let trimmedZip = zipPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDest = destinationDir.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedZip.isEmpty, !trimmedDest.isEmpty else {
+            return "Error: Both 'zip_path' and 'destination_dir' are required."
+        }
+
+        let zipURL = resolveFlexibleURL(trimmedZip, context: context)
+        let destURL = resolveFlexibleURL(trimmedDest, context: context)
+
+        guard FileManager.default.fileExists(atPath: zipURL.path) else {
+            return "Error: Zip file not found at '\(zipURL.path)'."
+        }
+
+        do {
+            try FileManager.default.createDirectory(at: destURL, withIntermediateDirectories: true)
+        } catch {
+            return "Error creating destination directory '\(destURL.path)': \(error.localizedDescription)"
+        }
+
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+                process.arguments = ["-o", zipURL.path, "-d", destURL.path]
+
+                let pipe = Pipe()
+                process.standardOutput = pipe
+                process.standardError = pipe
+
+                do {
+                    try process.run()
+                    process.waitUntilExit()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    let output = String(data: data, encoding: .utf8) ?? ""
+                    let exitCode = process.terminationStatus
+                    if exitCode == 0 {
+                        let extracted = (try? FileManager.default.contentsOfDirectory(atPath: destURL.path))?.sorted() ?? []
+                        let list = extracted.map { "  - \(destURL.path)/\($0)" }.joined(separator: "\n")
+                        continuation.resume(returning: "Successfully extracted '\(zipURL.lastPathComponent)' to '\(destURL.path)'.\nContents now in destination:\n\(list)")
+                    } else {
+                        continuation.resume(returning: "Unzip failed (exit code \(exitCode)):\n\(output)")
+                    }
+                } catch {
+                    continuation.resume(returning: "Error running unzip: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    private static func executeCopyFile(
+        sourcePath: String,
+        destinationPath: String,
+        context: ToolExecutionContext
+    ) -> String {
+        let trimmedSrc = sourcePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDst = destinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedSrc.isEmpty, !trimmedDst.isEmpty else {
+            return "Error: Both 'source_path' and 'destination_path' are required."
+        }
+
+        let fm = FileManager.default
+        let srcURL = resolveFlexibleURL(trimmedSrc, context: context)
+        var dstURL = resolveFlexibleURL(trimmedDst, context: context)
+
+        guard fm.fileExists(atPath: srcURL.path) else {
+            return "Error: Source does not exist at '\(srcURL.path)'."
+        }
+
+        // If destination is an existing directory, copy into it keeping the source filename
+        var dstIsDir: ObjCBool = false
+        if fm.fileExists(atPath: dstURL.path, isDirectory: &dstIsDir), dstIsDir.boolValue {
+            dstURL = dstURL.appendingPathComponent(srcURL.lastPathComponent)
+        }
+
+        do {
+            try fm.createDirectory(at: dstURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: dstURL.path) {
+                try fm.removeItem(at: dstURL)
+            }
+            try fm.copyItem(at: srcURL, to: dstURL)
+            return "Successfully copied '\(srcURL.path)' to '\(dstURL.path)'."
+        } catch {
+            return "Error copying '\(srcURL.path)' to '\(dstURL.path)': \(error.localizedDescription)"
+        }
     }
 
     private static func executeWriteFile(path: String, content: String, context: ToolExecutionContext) -> String {

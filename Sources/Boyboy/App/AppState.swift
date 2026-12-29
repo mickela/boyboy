@@ -471,11 +471,11 @@ public final class AppState {
             - Linked project folder: \(projectDir)
 
             Rules for executing tasks reliably:
-            1. ALWAYS discover exact paths first using `list_directory` or `find_files` before running `run_shell`. Never guess relative paths.
-            2. In `run_shell`, ALWAYS quote paths with spaces using double quotes WITHOUT backslashes inside quotes (correct: `unzip "\(homeDir)/Downloads/Untitled Design.zip" -d /tmp/out`; WRONG: `"./Untitled\\ Design.zip"`).
-            3. Prefer `write_file` over shell `echo`/`cat` for creating JSON, config, or source files.
-            4. If a command or tool fails, read the error and `Working directory`, inspect the actual files, fix your path/command, and retry until the task succeeds.
-            5. For macOS/SwiftUI app icons, locate `Assets.xcassets`, inspect its contents, create `AppIcon.appiconset` with valid `Contents.json` and PNG icon files (using `sips` if resizing is helpful), and verify the final directory contents before finishing.
+            1. ALWAYS discover exact paths first using `list_directory` or `find_files`. Never guess relative paths.
+            2. ALWAYS prefer dedicated tools (`unzip_archive`, `copy_file`, `write_file`, `read_file`, `list_directory`, `find_files`) over `run_shell` — they handle spaces in filenames automatically with zero shell-quoting bugs.
+            3. If you use `run_shell`, quote paths with spaces using double quotes WITHOUT backslashes inside quotes (correct: `sips -z 1024 1024 "/tmp/out/boyboy logo.png"`).
+            4. NEVER repeat the exact same failed tool call. If a tool returns an error, analyze why it failed and try a different command or tool.
+            5. For macOS/SwiftUI app icons, locate `Assets.xcassets`, unzip to a temp folder with `unzip_archive`, copy the chosen PNG into `Assets.xcassets/AppIcon.appiconset/` with `copy_file`, write `Contents.json` with `write_file`, and verify with `list_directory`.
             """
             effectiveSystem = effectiveSystem.isEmpty ? agentHint : (effectiveSystem + "\n\n" + agentHint)
         }
@@ -561,6 +561,9 @@ public final class AppState {
             }
 
             let maxAgentSteps = toolDefs.isEmpty ? 1 : 16
+            var callSignatureCounts: [String: Int] = [:]
+            var consecutiveRepeats = 0
+
             for _ in 0..<maxAgentSteps {
                 if Task.isCancelled { break }
 
@@ -663,12 +666,24 @@ public final class AppState {
                 )
 
                 // Execute each requested tool and persist tool result messages
+                var hitHardLoop = false
                 for call in receivedToolCalls {
                     if Task.isCancelled { break }
+                    let signature = "\(call.function.name)|\(call.argumentsSummary)"
+                    let priorCount = callSignatureCounts[signature, default: 0]
+                    callSignatureCounts[signature] = priorCount + 1
+
                     let descriptor = ToolRegistry.descriptor(named: call.function.name)
                     let toolOutput: String
 
-                    if descriptor?.requiresApproval == true {
+                    if priorCount >= 1 {
+                        consecutiveRepeats += 1
+                        toolOutput = "STOP: You already executed this exact tool call (\(call.function.name)) with the exact same arguments. Do NOT repeat identical calls. Read the previous output/error carefully and use a DIFFERENT tool (such as unzip_archive, copy_file, write_file, or list_directory) or fix your arguments."
+                        if consecutiveRepeats >= 3 {
+                            hitHardLoop = true
+                        }
+                    } else if descriptor?.requiresApproval == true {
+                        consecutiveRepeats = 0
                         let approved = await self.requestToolApproval(conversationID: convID, call: call)
                         if approved && !Task.isCancelled {
                             toolOutput = await ToolRegistry.execute(call: call, context: toolExecContext)
@@ -676,6 +691,7 @@ public final class AppState {
                             toolOutput = "User denied execution of tool '\(call.function.name)'."
                         }
                     } else {
+                        consecutiveRepeats = 0
                         toolOutput = await ToolRegistry.execute(call: call, context: toolExecContext)
                     }
 
@@ -698,6 +714,10 @@ public final class AppState {
                             toolName: call.function.name
                         )
                     )
+                }
+
+                if hitHardLoop {
+                    break
                 }
             }
 
