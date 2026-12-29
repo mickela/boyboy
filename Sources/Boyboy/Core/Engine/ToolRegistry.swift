@@ -886,7 +886,12 @@ public enum ToolRegistry {
                         output = String(output.prefix(limit)) + "\n\n[Truncated at \(limit) characters]"
                     }
                     let exitCode = process.terminationStatus
-                    continuation.resume(returning: "Working directory: \(cwdURL.path)\nExit code: \(exitCode)\n\(output)")
+                    var result = "Working directory: \(cwdURL.path)\nExit code: \(exitCode)\n\(output)"
+                    let lower = output.lowercased()
+                    if exitCode != 0 || lower.contains("failed") || lower.contains("usage: unzip") || lower.contains("no such file") {
+                        result += "\n[Hint: Command had an error. Do NOT nest quotes like \"'...'\" or put backslashes inside double quotes. For unzipping or copying files, use the dedicated `unzip_archive` and `copy_file` tools instead of `run_shell`.]"
+                    }
+                    continuation.resume(returning: result)
                 } catch {
                     continuation.resume(returning: "Working directory: \(cwdURL.path)\nError running shell command: \(error.localizedDescription)")
                 }

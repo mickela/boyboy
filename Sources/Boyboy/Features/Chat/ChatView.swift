@@ -414,7 +414,7 @@ public struct ChatView: View {
                     .help(webEnabled ? "Web search enabled (click to disable)" : "Enable live web search for this chat")
 
                     // One-click Local Agent toggle (filesystem + shell tools)
-                    let agentEnabled = !conversation.enabledToolNames.intersection(ToolRegistry.agentToolNames).isEmpty
+                    let agentEnabled = ToolRegistry.agentToolNames.isSubset(of: conversation.enabledToolNames)
                     Button {
                         var tools = conversation.enabledToolNames
                         if agentEnabled {
