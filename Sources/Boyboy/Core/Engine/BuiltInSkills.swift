@@ -61,10 +61,10 @@ public enum BuiltInSkills {
         ## Core Principles
         1. **Preserve Existing Templates**: If the user provides a template file, inspect and edit it in place (preserving styles, headers, and structure) rather than rebuilding from scratch.
         2. **Use Live Formulas in Spreadsheets**: In `.xlsx` workbooks, always write real Excel formulas (`=SUM(B2:B10)`, `=AVERAGE(...)`, `=IF(...)`) instead of hardcoding calculated totals.
-        3. **Clean Typography & Layout**:
-           - Set explicit column widths, number/currency formats, and header styling in `.xlsx`.
-           - Use clear heading hierarchy, consistent margins, readable font sizes (11–12pt body, 16–24pt headings), and clean tables in `.docx` and `.pdf`.
-           - Keep `.pptx` slides scannable (max 5–6 concise bullets per slide, generous whitespace, high contrast).
+        3. **Editorial Structure & Consistency**:
+           - Never dump raw scraped text or walls of unformatted paragraphs into a PDF or Word doc. Synthesize into clear `##` sections, concise 2–4 sentence paragraphs, bullet points, and Markdown tables (`| Metric | Value |`).
+           - Format all numbers, dates, and currencies consistently across the entire document (e.g., always `£277,000` with commas, never mixing `277k`, `£277000`, and `GBP 277k`).
+           - Set explicit column widths and headers in `.xlsx`; keep `.pptx` slides scannable (max 5–6 concise bullets per slide).
 
         ## Native Boyboy Document Tools (Zero External Dependencies)
         Always prefer Boyboy's built-in native macOS generators:

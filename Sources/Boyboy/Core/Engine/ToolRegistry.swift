@@ -217,17 +217,17 @@ public enum ToolRegistry {
             name: "create_pdf",
             displayName: "Create PDF",
             iconName: "doc.richtext",
-            summary: "Generates a real, formatted PDF document (.pdf) from Markdown or HTML natively on macOS (asks for approval).",
+            summary: "Generates a styled, editorial multi-page PDF (.pdf) with header banner, tables, and page numbers (asks for approval).",
             requiresApproval: true,
             definition: OllamaToolDefinition(
                 function: .init(
                     name: "create_pdf",
-                    description: "Create a real, formatted PDF document (.pdf) on disk from Markdown or HTML content natively on macOS. Always use this tool when the user asks to create a PDF.",
+                    description: "Create a polished, formatted PDF document (.pdf) with a styled title header banner, section headings, bullet lists, Markdown tables (| Col | Col |), and page numbers. Always organize content cleanly into short paragraphs (2-4 sentences), bullet lists, and tables—NEVER dump raw walls of scraped text. Format all numbers and currencies consistently (e.g. £277,000, $1,200).",
                     parameters: .init(
                         properties: [
                             "path": .init(type: "string", description: "Destination .pdf file path (e.g. '~/Downloads/nigeria.pdf' or 'report.pdf')."),
-                            "title": .init(type: "string", description: "Optional document title displayed at the top of the PDF."),
-                            "content": .init(type: "string", description: "The full document content in Markdown (headings, bullets, bold text) or HTML.")
+                            "title": .init(type: "string", description: "Document title displayed in the styled top header banner."),
+                            "content": .init(type: "string", description: "Clean, well-structured Markdown using ## headings, concise paragraphs, - bullet lists, and | tables |.")
                         ],
                         required: ["path", "content"]
                     )
@@ -1140,6 +1140,16 @@ public enum ToolRegistry {
             .replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&pound;", with: "£")
+            .replacingOccurrences(of: "&#163;", with: "£")
+            .replacingOccurrences(of: "&euro;", with: "€")
+            .replacingOccurrences(of: "&mdash;", with: "—")
+            .replacingOccurrences(of: "&ndash;", with: "–")
+            .replacingOccurrences(of: "&rsquo;", with: "'")
+            .replacingOccurrences(of: "&lsquo;", with: "'")
+            .replacingOccurrences(of: "&rdquo;", with: "\"")
+            .replacingOccurrences(of: "&ldquo;", with: "\"")
+            .replacingOccurrences(of: "&bull;", with: "•")
     }
 
     private static func executeWikipediaFallback(query: String) async -> String? {
@@ -1179,10 +1189,25 @@ public enum ToolRegistry {
             var text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
 
             if text.lowercased().contains("<html") || text.lowercased().contains("<body") {
-                text = text.replacingOccurrences(of: "<script[\\s\\S]*?</script>", with: " ", options: .regularExpression)
-                text = text.replacingOccurrences(of: "<style[\\s\\S]*?</style>", with: " ", options: .regularExpression)
-                text = text.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-                text = text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                // Remove non-content tags first
+                text = text.replacingOccurrences(of: "<script[\\s\\S]*?</script>", with: "", options: [.regularExpression, .caseInsensitive])
+                text = text.replacingOccurrences(of: "<style[\\s\\S]*?</style>", with: "", options: [.regularExpression, .caseInsensitive])
+                text = text.replacingOccurrences(of: "<noscript[\\s\\S]*?</noscript>", with: "", options: [.regularExpression, .caseInsensitive])
+                text = text.replacingOccurrences(of: "<svg[\\s\\S]*?</svg>", with: "", options: [.regularExpression, .caseInsensitive])
+                // Preserve semantic headings, lists, and paragraph breaks so the model never receives a giant lump of text
+                text = text.replacingOccurrences(of: "<h1[^>]*>", with: "\n\n# ", options: [.regularExpression, .caseInsensitive])
+                text = text.replacingOccurrences(of: "<h2[^>]*>", with: "\n\n## ", options: [.regularExpression, .caseInsensitive])
+                text = text.replacingOccurrences(of: "<h3[^>]*>", with: "\n\n### ", options: [.regularExpression, .caseInsensitive])
+                text = text.replacingOccurrences(of: "<li[^>]*>", with: "\n- ", options: [.regularExpression, .caseInsensitive])
+                text = text.replacingOccurrences(of: "</(p|div|section|article|h1|h2|h3|h4|tr|header|footer)>", with: "\n\n", options: [.regularExpression, .caseInsensitive])
+                text = text.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
+                text = text.replacingOccurrences(of: "<[^>]+>", with: " ", options: [.regularExpression])
+                text = decodeHTMLEntities(text)
+                // Collapse horizontal whitespace while keeping paragraph newlines
+                text = text.replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
+                text = text.replacingOccurrences(of: "\\n[ \\t]+", with: "\n", options: .regularExpression)
+                text = text.replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
+                text = text.trimmingCharacters(in: .whitespacesAndNewlines)
             }
 
             let limit = 15_000
