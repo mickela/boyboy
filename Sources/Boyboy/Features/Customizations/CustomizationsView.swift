@@ -13,6 +13,7 @@ public struct CustomizationsView: View {
 
     @State private var showSkillEditor = false
     @State private var editingSkill: BoyboySkill?
+    @State private var previewingBuiltInSkill: BoyboySkill?
     @State private var showRuleEditor = false
     @State private var editingRule: BoyboyRule?
 
@@ -148,6 +149,19 @@ public struct CustomizationsView: View {
                 reload()
             }
         }
+        .sheet(item: $previewingBuiltInSkill) { skill in
+            BuiltInSkillPreviewSheet(skill: skill) {
+                _ = try? CustomizationManager.saveSkill(
+                    name: skill.name,
+                    description: skill.description,
+                    body: skill.body,
+                    scope: .global,
+                    projectFolderPath: nil
+                )
+                appState.notifyCustomizationsChanged()
+                reload()
+            }
+        }
         .sheet(isPresented: $showRuleEditor) {
             RuleEditorSheet(
                 existing: editingRule,
@@ -212,31 +226,42 @@ public struct CustomizationsView: View {
 
                 Spacer()
 
-                Button {
-                    editingSkill = skill
-                    showSkillEditor = true
-                } label: {
-                    Image(systemName: "pencil")
-                }
-                .buttonStyle(.borderless)
-                .help("Edit Skill")
+                if skill.scope == .builtIn {
+                    Button {
+                        previewingBuiltInSkill = skill
+                    } label: {
+                        Label("Inspect", systemImage: "eye")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                } else {
+                    Button {
+                        editingSkill = skill
+                        showSkillEditor = true
+                    } label: {
+                        Image(systemName: "pencil")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Edit Skill")
 
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([skill.fileURL])
-                } label: {
-                    Image(systemName: "folder")
-                }
-                .buttonStyle(.borderless)
-                .help("Reveal SKILL.md in Finder")
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([skill.fileURL])
+                    } label: {
+                        Image(systemName: "folder")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Reveal SKILL.md in Finder")
 
-                Button(role: .destructive) {
-                    try? CustomizationManager.deleteItem(at: skill.fileURL)
-                    appState.notifyCustomizationsChanged()
-                    reload()
-                } label: {
-                    Image(systemName: "trash")
+                    Button(role: .destructive) {
+                        try? CustomizationManager.deleteItem(at: skill.fileURL)
+                        appState.notifyCustomizationsChanged()
+                        reload()
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.borderless)
             }
 
             if !skill.description.isEmpty {
@@ -359,12 +384,17 @@ public struct CustomizationsView: View {
     }
 
     private func scopeBadge(_ scope: CustomizationScope) -> some View {
-        Text(scope.rawValue)
+        let tint: Color = switch scope {
+        case .builtIn: .teal
+        case .project: .purple
+        case .global: .secondary
+        }
+        return Text(scope.rawValue)
             .font(.caption2.weight(.medium))
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Color.primary.opacity(0.07), in: Capsule())
-            .foregroundStyle(.secondary)
+            .background(tint.opacity(0.14), in: Capsule())
+            .foregroundStyle(tint)
     }
 
     private func reload() {
@@ -529,5 +559,58 @@ private struct RuleEditorSheet: View {
                 scope = existing.scope
             }
         }
+    }
+}
+
+// MARK: - Built-in Skill Preview Sheet
+
+private struct BuiltInSkillPreviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let skill: BoyboySkill
+    let onDuplicateToGlobal: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(skill.name)
+                        .font(.title3.weight(.semibold))
+                    Text("Built-in Skill • Invoke with /\(CustomizationManager.sanitizeSlug(skill.name))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+
+            Text(skill.description)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            ScrollView {
+                Text(skill.body)
+                    .font(.system(size: 12.5, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+            }
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+
+            HStack {
+                Button("Customize Copy in ~/.boyboy") {
+                    onDuplicateToGlobal()
+                    dismiss()
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+
+                Button("Done") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 580, height: 520)
     }
 }

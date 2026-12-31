@@ -398,7 +398,11 @@ struct BoyboyTests {
         #expect(rules.first?.scope == .project)
         #expect(rules.first?.body == "Project override version")
 
-        let skills = CustomizationManager.loadSkills(projectFolderPath: projectDir.path, globalDirectory: root.appendingPathComponent("global-skills"))
+        let skills = CustomizationManager.loadSkills(
+            projectFolderPath: projectDir.path,
+            globalDirectory: root.appendingPathComponent("global-skills"),
+            includeBuiltIn: false
+        )
         #expect(skills.count == 1)
         #expect(skills.first?.name == "swift-review")
 
@@ -422,5 +426,37 @@ struct BoyboyTests {
         )
         #expect(promptSlash.contains("<active_skills>"))
         #expect(promptSlash.contains("Check Sendable conformance"))
+    }
+
+    @Test("Built-in skills load automatically and can be overridden by Global skills")
+    func builtInSkillsAndOverride() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("boyboy-builtin-test-\(UUID().uuidString)", isDirectory: true)
+        let globalSkills = root.appendingPathComponent("global-skills", isDirectory: true)
+        try FileManager.default.createDirectory(at: globalSkills, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let defaults = CustomizationManager.loadSkills(projectFolderPath: nil, globalDirectory: globalSkills)
+        let names = Set(defaults.map(\.name))
+        #expect(names.contains("automation"))
+        #expect(names.contains("document-deliverables"))
+        #expect(names.contains("generative-ui"))
+        #expect(names.contains("tailwindcss-development"))
+
+        // Override tailwindcss-development globally
+        let overrideDir = globalSkills.appendingPathComponent("tailwindcss-development", isDirectory: true)
+        try FileManager.default.createDirectory(at: overrideDir, withIntermediateDirectories: true)
+        try """
+        ---
+        name: tailwindcss-development
+        description: Custom Tailwind override
+        ---
+        Custom Tailwind body
+        """.write(to: overrideDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+
+        let overridden = CustomizationManager.loadSkills(projectFolderPath: nil, globalDirectory: globalSkills)
+        let tw = overridden.first(where: { $0.name == "tailwindcss-development" })
+        #expect(tw?.scope == .global)
+        #expect(tw?.body == "Custom Tailwind body")
     }
 }

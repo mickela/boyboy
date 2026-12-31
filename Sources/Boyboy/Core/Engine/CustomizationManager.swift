@@ -1,6 +1,7 @@
 import Foundation
 
 public enum CustomizationScope: String, Codable, Sendable, CaseIterable, Identifiable {
+    case builtIn = "Built-in"
     case global = "Global"
     case project = "Project"
 
@@ -173,10 +174,18 @@ public enum CustomizationManager {
 
     public static func loadSkills(
         projectFolderPath: String? = nil,
-        globalDirectory: URL? = nil
+        globalDirectory: URL? = nil,
+        includeBuiltIn: Bool = true
     ) -> [BoyboySkill] {
         let globalDir = globalDirectory ?? globalSkillsURL
         var byName: [String: BoyboySkill] = [:]
+
+        // Precedence: Built-in < Global < Project
+        if includeBuiltIn {
+            for skill in BuiltInSkills.all {
+                byName[skill.name.lowercased()] = skill
+            }
+        }
 
         for skill in scanSkillsDirectory(globalDir, scope: .global) {
             byName[skill.name.lowercased()] = skill
@@ -190,8 +199,16 @@ public enum CustomizationManager {
             }
         }
 
+        let scopeRank: (CustomizationScope) -> Int = { scope in
+            switch scope {
+            case .project: return 0
+            case .global: return 1
+            case .builtIn: return 2
+            }
+        }
+
         return byName.values.sorted {
-            if $0.scope != $1.scope { return $0.scope == .project }
+            if $0.scope != $1.scope { return scopeRank($0.scope) < scopeRank($1.scope) }
             return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
     }
