@@ -569,4 +569,25 @@ struct BoyboyTests {
         #expect(pptxResult.contains("3 slide(s)"))
         #expect(FileManager.default.fileExists(atPath: pptxPath))
     }
+
+    @Test("LocalFilePathExtractor finds existing local file paths and ignores missing ones")
+    func localFilePathExtractor() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("boyboy-path-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let pdfURL = tmpDir.appendingPathComponent("FRSC_Offence_Sheet.pdf")
+        try Data("pdf".utf8).write(to: pdfURL)
+
+        let text = """
+        Done!
+        PDF Location: \(pdfURL.path)
+        Missing file: /tmp/does-not-exist-999999.pdf
+        """
+
+        let found = LocalFilePathExtractor.extractExistingFiles(from: text)
+        #expect(found.count == 1)
+        #expect(found.first?.lastPathComponent == "FRSC_Offence_Sheet.pdf")
+    }
 }

@@ -856,41 +856,56 @@ private struct MessageRowView: View {
                 }
             } else if !message.content.isEmpty {
                 MarkdownRendererView(content: message.content)
+
+                if !isStreaming {
+                    let detectedFiles = LocalFilePathExtractor.extractExistingFiles(from: message.content)
+                    if !detectedFiles.isEmpty {
+                        DetectedFileCardsView(files: detectedFiles)
+                            .padding(.top, 4)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var toolResultCard: some View {
-        DisclosureGroup(isExpanded: $showToolOutput) {
-            ScrollView {
-                Text(message.content)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        let detectedFiles = LocalFilePathExtractor.extractExistingFiles(from: message.content)
+        return VStack(alignment: .leading, spacing: 6) {
+            DisclosureGroup(isExpanded: $showToolOutput) {
+                ScrollView {
+                    Text(message.content)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 220)
+                .padding(8)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "terminal.fill")
+                        .font(.caption)
+                        .foregroundStyle(.purple)
+                    Text("Tool Output: \(message.toolName ?? "tool")")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text("(\(message.content.count) chars)")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.tertiary)
+                }
             }
-            .frame(maxHeight: 220)
-            .padding(8)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "terminal.fill")
-                    .font(.caption)
-                    .foregroundStyle(.purple)
-                Text("Tool Output: \(message.toolName ?? "tool")")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Text("(\(message.content.count) chars)")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.tertiary)
+            .padding(10)
+            .background(Color.purple.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color.purple.opacity(0.18), lineWidth: 1)
+            )
+
+            if !detectedFiles.isEmpty {
+                DetectedFileCardsView(files: detectedFiles)
             }
         }
-        .padding(10)
-        .background(Color.purple.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.purple.opacity(0.18), lineWidth: 1)
-        )
     }
 }
