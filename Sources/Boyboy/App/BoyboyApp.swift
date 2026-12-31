@@ -221,6 +221,8 @@ private struct RootContentView: View {
             }
         case .knowledge:
             KnowledgeView()
+        case .customizations:
+            CustomizationsView()
         case .automations:
             AutomationsView()
         case .models:

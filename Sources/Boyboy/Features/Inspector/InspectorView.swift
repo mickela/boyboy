@@ -322,6 +322,23 @@ public struct InspectorView: View {
                     .padding(.vertical, 4)
                 }
 
+                GroupBox("Active Skills & Rules") {
+                    let rules = CustomizationManager.loadRules(projectFolderPath: project?.folderPath)
+                        .filter { appState.isCustomizationEnabled($0.id) }
+                    let skills = CustomizationManager.loadSkills(projectFolderPath: project?.folderPath)
+                        .filter { appState.isCustomizationEnabled($0.id) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        infoRow("Active Rules", "\(rules.count)")
+                        infoRow("Active Skills", "\(skills.count)")
+                        Button("Manage Skills & Rules...") {
+                            appState.selectedSection = .customizations
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    .padding(.vertical, 4)
+                }
+
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Last Retrieved Chunks (\(retrieved.count))")
                         .font(.caption.weight(.semibold))

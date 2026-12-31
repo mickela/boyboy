@@ -5,6 +5,7 @@ import SwiftUI
 public enum SidebarSection: Hashable, Sendable {
     case chat
     case knowledge
+    case customizations
     case automations
     case models
     case presets
@@ -195,6 +196,14 @@ public final class AppState {
     public var pullProgress: Double?
     private var pullTask: Task<Void, Never>?
 
+    // Customizations (Skills & Rules)
+    public var disabledCustomizationIDs: Set<String> {
+        didSet {
+            UserDefaults.standard.set(Array(disabledCustomizationIDs), forKey: "boyboy.disabledCustomizations")
+        }
+    }
+    public var customizationsVersion: Int = 0
+
     // Streaming Tasks per Conversation
     public var streamingConversationIDs: Set<UUID> = []
     public var lastRetrievedChunksByConversation: [UUID: [RetrievedChunk]] = [:]
@@ -220,6 +229,9 @@ public final class AppState {
         let savedNotifTask = UserDefaults.standard.object(forKey: "boyboy.notifyOnTaskCompleted") as? Bool ?? true
         let savedNotifSound = UserDefaults.standard.string(forKey: "boyboy.notificationSound")
             .flatMap(NotificationSoundOption.init(rawValue:)) ?? .glass
+        let savedDisabledCustomizations = Set(
+            UserDefaults.standard.stringArray(forKey: "boyboy.disabledCustomizations") ?? []
+        )
 
         self.ollamaBaseURL = savedURL
         self.defaultModel = savedModel
@@ -235,7 +247,26 @@ public final class AppState {
         self.notifyOnMessageAnswered = savedNotifMsg
         self.notifyOnTaskCompleted = savedNotifTask
         self.notificationSound = savedNotifSound
+        self.disabledCustomizationIDs = savedDisabledCustomizations
         self.ollamaClient = OllamaClient(baseURLString: savedURL)
+        CustomizationManager.ensureGlobalDirectoriesExist()
+    }
+
+    public func isCustomizationEnabled(_ id: String) -> Bool {
+        !disabledCustomizationIDs.contains(id)
+    }
+
+    public func setCustomizationEnabled(_ id: String, enabled: Bool) {
+        if enabled {
+            disabledCustomizationIDs.remove(id)
+        } else {
+            disabledCustomizationIDs.insert(id)
+        }
+        customizationsVersion += 1
+    }
+
+    public func notifyCustomizationsChanged() {
+        customizationsVersion += 1
     }
 
     // MARK: - Ollama Discovery
@@ -450,7 +481,26 @@ public final class AppState {
         var payloads: [OllamaChatMessagePayload] = []
 
         var effectiveSystem = conversation.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        let enabledTools = conversation.enabledToolNames
+        var enabledTools = conversation.enabledToolNames
+
+        // Inject active Rules & Skills (Global + Project override)
+        let loadedRules = CustomizationManager.loadRules(projectFolderPath: conversation.project?.folderPath)
+        let loadedSkills = CustomizationManager.loadSkills(projectFolderPath: conversation.project?.folderPath)
+        let activeSkillsCount = loadedSkills.filter { !disabledCustomizationIDs.contains($0.id) }.count
+        let customizationPrompt = CustomizationManager.buildCustomizationPrompt(
+            rules: loadedRules,
+            skills: loadedSkills,
+            disabledIDs: disabledCustomizationIDs,
+            userMessage: userMessage.content
+        )
+        if !customizationPrompt.isEmpty {
+            effectiveSystem = effectiveSystem.isEmpty
+                ? customizationPrompt
+                : (effectiveSystem + "\n\n" + customizationPrompt)
+        }
+        if activeSkillsCount > 0 {
+            enabledTools.insert("read_skill")
+        }
 
         if enabledTools.contains("web_search") {
             let webHint = "You have access to the `web_search` and `fetch_url` tools. Whenever the user asks about current events, recent information, specific websites, people, companies, or anything you are not 100% certain about, call `web_search` first instead of guessing or saying you don't know. Use `fetch_url` if you need full details from a result URL."

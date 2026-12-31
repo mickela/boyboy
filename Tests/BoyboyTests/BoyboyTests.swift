@@ -312,4 +312,115 @@ struct BoyboyTests {
         #expect(copyResult.contains("Successfully copied"))
         #expect(FileManager.default.fileExists(atPath: "\(tmpDir.path)/copied with spaces.json"))
     }
+
+    @Test("ToolRegistry create_file creates new files and protects existing files unless overwrite is true")
+    func toolRegistryCreateFile() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("boyboy-create-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let ctx = ToolExecutionContext(projectFolderPath: tmpDir.path)
+        let targetPath = "\(tmpDir.path)/nested/hello.swift"
+
+        let created = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(
+                name: "create_file",
+                arguments: ["path": .string(targetPath), "content": .string("print(\"hi\")")]
+            )),
+            context: ctx
+        )
+        #expect(created.contains("Successfully created file"))
+
+        let blocked = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(
+                name: "create_file",
+                arguments: ["path": .string(targetPath), "content": .string("new")]
+            )),
+            context: ctx
+        )
+        #expect(blocked.contains("File already exists"))
+
+        let overwritten = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(
+                name: "create_file",
+                arguments: ["path": .string(targetPath), "content": .string("updated"), "overwrite": .bool(true)]
+            )),
+            context: ctx
+        )
+        #expect(overwritten.contains("Successfully created file"))
+        let content = try String(contentsOfFile: targetPath, encoding: .utf8)
+        #expect(content == "updated")
+    }
+
+    @Test("CustomizationManager parses frontmatter, prioritizes project over global, and builds skill/rule prompts")
+    func customizationManagerSkillsAndRules() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("boyboy-cust-test-\(UUID().uuidString)", isDirectory: true)
+        let globalRules = root.appendingPathComponent("global-rules", isDirectory: true)
+        let globalSkills = root.appendingPathComponent("global-skills/swift-review", isDirectory: true)
+        let projectDir = root.appendingPathComponent("my-project", isDirectory: true)
+        let projectRules = projectDir.appendingPathComponent(".boyboy/rules", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: globalRules, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: globalSkills, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: projectRules, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try """
+        ---
+        name: style
+        description: Global style rule
+        activation: always
+        ---
+        Global version
+        """.write(to: globalRules.appendingPathComponent("style.md"), atomically: true, encoding: .utf8)
+
+        try """
+        ---
+        name: style
+        description: Project style override
+        activation: always
+        ---
+        Project override version
+        """.write(to: projectRules.appendingPathComponent("style.md"), atomically: true, encoding: .utf8)
+
+        try """
+        ---
+        name: swift-review
+        description: Reviews Swift 6 concurrency
+        ---
+        Check Sendable conformance and MainActor isolation.
+        """.write(to: globalSkills.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+
+        let rules = CustomizationManager.loadRules(projectFolderPath: projectDir.path, globalDirectory: globalRules)
+        #expect(rules.count == 1)
+        #expect(rules.first?.scope == .project)
+        #expect(rules.first?.body == "Project override version")
+
+        let skills = CustomizationManager.loadSkills(projectFolderPath: projectDir.path, globalDirectory: root.appendingPathComponent("global-skills"))
+        #expect(skills.count == 1)
+        #expect(skills.first?.name == "swift-review")
+
+        // Progressive index when not invoked
+        let promptNormal = CustomizationManager.buildCustomizationPrompt(
+            rules: rules,
+            skills: skills,
+            disabledIDs: [],
+            userMessage: "Help me refactor this."
+        )
+        #expect(promptNormal.contains("Project override version"))
+        #expect(promptNormal.contains("<available_skills>"))
+        #expect(promptNormal.contains("swift-review"))
+
+        // Direct slash invocation loads full skill body
+        let promptSlash = CustomizationManager.buildCustomizationPrompt(
+            rules: rules,
+            skills: skills,
+            disabledIDs: [],
+            userMessage: "/swift-review check AppState.swift"
+        )
+        #expect(promptSlash.contains("<active_skills>"))
+        #expect(promptSlash.contains("Check Sendable conformance"))
+    }
 }

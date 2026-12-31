@@ -43,9 +43,10 @@ public enum ToolRegistry {
         "find_files",
         "read_file",
         "search_files",
+        "create_file",
+        "write_file",
         "unzip_archive",
         "copy_file",
-        "write_file",
         "run_shell"
     ]
 
@@ -188,6 +189,46 @@ public enum ToolRegistry {
             )
         ),
         BoyboyToolDescriptor(
+            name: "create_file",
+            displayName: "Create File",
+            iconName: "doc.badge.plus",
+            summary: "Creates a new file with the given content and parent folders (asks for approval; won't overwrite unless overwrite=true).",
+            requiresApproval: true,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "create_file",
+                    description: "Create a brand-new file at path with the provided text content, creating parent directories automatically. Fails if the file already exists unless overwrite is set to true.",
+                    parameters: .init(
+                        properties: [
+                            "path": .init(type: "string", description: "Full, ~, or project-relative path for the new file."),
+                            "content": .init(type: "string", description: "The text content to write into the new file."),
+                            "overwrite": .init(type: "boolean", description: "Optional: set true to overwrite if the file already exists (defaults to false).")
+                        ],
+                        required: ["path", "content"]
+                    )
+                )
+            )
+        ),
+        BoyboyToolDescriptor(
+            name: "read_skill",
+            displayName: "Read Skill",
+            iconName: "wand.and.stars",
+            summary: "Loads full instructions from an installed Boyboy Skill (SKILL.md) on demand.",
+            requiresApproval: false,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "read_skill",
+                    description: "Load the full markdown instructions of an available Boyboy Skill by name.",
+                    parameters: .init(
+                        properties: [
+                            "name": .init(type: "string", description: "The exact name of the skill from <available_skills>.")
+                        ],
+                        required: ["name"]
+                    )
+                )
+            )
+        ),
+        BoyboyToolDescriptor(
             name: "write_file",
             displayName: "Write File",
             iconName: "square.and.pencil",
@@ -313,6 +354,18 @@ public enum ToolRegistry {
             return executeCopyFile(
                 sourcePath: args["source_path"]?.stringValue ?? "",
                 destinationPath: args["destination_path"]?.stringValue ?? "",
+                context: context
+            )
+        case "create_file":
+            return executeCreateFile(
+                path: args["path"]?.stringValue ?? "",
+                content: args["content"]?.stringValue ?? "",
+                overwrite: args["overwrite"]?.boolValue ?? false,
+                context: context
+            )
+        case "read_skill":
+            return executeReadSkill(
+                name: args["name"]?.stringValue ?? "",
                 context: context
             )
         case "write_file":
@@ -616,6 +669,55 @@ public enum ToolRegistry {
         } catch {
             return "Error copying '\(srcURL.path)' to '\(dstURL.path)': \(error.localizedDescription)"
         }
+    }
+
+    private static func executeCreateFile(
+        path: String,
+        content: String,
+        overwrite: Bool,
+        context: ToolExecutionContext
+    ) -> String {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Error: Missing required argument 'path'." }
+        let fileURL = resolveFlexibleURL(trimmed, context: context)
+        let fm = FileManager.default
+
+        if fm.fileExists(atPath: fileURL.path) && !overwrite {
+            return "Error: File already exists at '\(fileURL.path)'. Pass overwrite: true or use write_file to replace it."
+        }
+
+        do {
+            try fm.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try content.write(to: fileURL, atomically: true, encoding: .utf8)
+            return "Successfully created file at \(fileURL.path) (\(content.count) characters)."
+        } catch {
+            return "Error creating file '\(fileURL.path)': \(error.localizedDescription)"
+        }
+    }
+
+    private static func executeReadSkill(name: String, context: ToolExecutionContext) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Error: Missing required argument 'name'." }
+        let skills = CustomizationManager.loadSkills(projectFolderPath: context.projectFolderPath)
+        let lower = trimmed.lowercased()
+        let slug = CustomizationManager.sanitizeSlug(trimmed)
+
+        if let match = skills.first(where: {
+            $0.name.lowercased() == lower || CustomizationManager.sanitizeSlug($0.name) == slug
+        }) {
+            return """
+            # Skill: \(match.name) (\(match.scope.rawValue))
+            Description: \(match.description)
+
+            \(match.body)
+            """
+        }
+
+        let available = skills.map(\.name).joined(separator: ", ")
+        return "Error: Skill '\(trimmed)' not found. Available skills: \(available.isEmpty ? "(none)" : available)"
     }
 
     private static func executeWriteFile(path: String, content: String, context: ToolExecutionContext) -> String {

@@ -54,6 +54,12 @@ public struct SidebarView: View {
                     badge: knowledgeDocuments.isEmpty ? nil : "\(knowledgeDocuments.count)"
                 )
                 sidebarNavButton(
+                    title: "Skills & Rules",
+                    icon: "wand.and.stars",
+                    section: .customizations,
+                    badge: nil
+                )
+                sidebarNavButton(
                     title: "Automations",
                     icon: "clock.arrow.2.circlepath",
                     section: .automations,
