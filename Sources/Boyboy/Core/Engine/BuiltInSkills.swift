@@ -66,10 +66,13 @@ public enum BuiltInSkills {
            - Use clear heading hierarchy, consistent margins, readable font sizes (11–12pt body, 16–24pt headings), and clean tables in `.docx` and `.pdf`.
            - Keep `.pptx` slides scannable (max 5–6 concise bullets per slide, generous whitespace, high contrast).
 
-        ## macOS Generation Toolchain
-        - **Native PDF (`create_pdf`)**: Always use Boyboy's built-in `create_pdf(path, title, content)` tool to generate real, cleanly formatted `.pdf` documents directly from Markdown or HTML—no Python packages or external converters required!
-        - **Python (`python3`)**: Prefer `openpyxl` (`.xlsx`), `python-docx` (`.docx`), and `python-pptx` (`.pptx`) for Office formats. Check installed packages before running scripts.
-        - **Native macOS `textutil`**: Useful for quick `.rtf` / `.docx` / `.html` conversions.
+        ## Native Boyboy Document Tools (Zero External Dependencies)
+        Always prefer Boyboy's built-in native macOS generators:
+        - **PDF (`.pdf`)**: `create_pdf(path, title?, content)` — Markdown or HTML to multi-page vector PDF.
+        - **Word (`.docx`)**: `create_docx(path, title?, content)` — Markdown to Microsoft Word / Apple Pages `.docx`.
+        - **Excel (`.xlsx`)**: `create_xlsx(path, sheet_name?, csv_data)` — CSV table with styled header row, numeric types, and live Excel formulas (`=SUM(B2:B10)`).
+        - **PowerPoint (`.pptx`)**: `create_pptx(path, title?, slides_markdown)` — Widescreen 16:9 presentation with slides separated by `---`.
+        - **Existing Template Edits**: If the user asks to edit an existing `.xlsx`/`.docx`/`.pptx` template in place, check if Python (`openpyxl`/`python-docx`/`python-pptx`) is available via `run_shell`.
 
         ## Verification Before Finishing
         1. Confirm the output file exists at the requested path and has non-zero size (`list_directory`).

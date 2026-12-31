@@ -102,7 +102,7 @@ public enum PDFGenerator {
 
     // MARK: - Attributed Document Builder
 
-    private static func buildAttributedDocument(markdown: String, title: String?) -> NSAttributedString {
+    public static func buildAttributedDocument(markdown: String, title: String?) -> NSAttributedString {
         let blocks = MarkdownBlockParser.parse(markdown)
         let result = NSMutableAttributedString()
 

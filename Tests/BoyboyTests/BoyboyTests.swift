@@ -488,4 +488,63 @@ struct BoyboyTests {
         #expect(extracted.contains("Nigeria"))
         #expect(extracted.contains("Abuja"))
     }
+
+    @Test("ToolRegistry creates real .docx, .xlsx (with live formulas), and .pptx files natively")
+    func toolRegistryOfficeDeliverables() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("boyboy-office-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let ctx = ToolExecutionContext(projectFolderPath: tmpDir.path)
+
+        // 1. Word (.docx)
+        let docxPath = "\(tmpDir.path)/report.docx"
+        let docxResult = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(
+                name: "create_docx",
+                arguments: [
+                    "path": .string(docxPath),
+                    "title": .string("Q4 Report"),
+                    "content": .string("## Summary\n\nRevenue grew **24%** year over year.\n\n- Strong macOS adoption")
+                ]
+            )),
+            context: ctx
+        )
+        #expect(docxResult.contains("Successfully created Word document"))
+        #expect(FileManager.default.fileExists(atPath: docxPath))
+
+        // 2. Excel (.xlsx) with live formula
+        let xlsxPath = "\(tmpDir.path)/budget.xlsx"
+        let xlsxResult = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(
+                name: "create_xlsx",
+                arguments: [
+                    "path": .string(xlsxPath),
+                    "sheet_name": .string("Budget"),
+                    "csv_data": .string("Category,Amount\nHosting,120\nDesign,380\nTotal,=SUM(B2:B3)")
+                ]
+            )),
+            context: ctx
+        )
+        #expect(xlsxResult.contains("Successfully created Excel workbook"))
+        #expect(FileManager.default.fileExists(atPath: xlsxPath))
+
+        // 3. PowerPoint (.pptx)
+        let pptxPath = "\(tmpDir.path)/deck.pptx"
+        let pptxResult = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(
+                name: "create_pptx",
+                arguments: [
+                    "path": .string(pptxPath),
+                    "title": .string("Boyboy Pitch"),
+                    "slides_markdown": .string("# Boyboy\nLocal AI Workspace for Mac\n---\n## Why Local?\n- Private by default\n- Zero monthly fees\n---\n## Architecture\n- Swift 6 & SwiftUI\n- Native Ollama streaming")
+                ]
+            )),
+            context: ctx
+        )
+        #expect(pptxResult.contains("Successfully created PowerPoint presentation"))
+        #expect(pptxResult.contains("3 slide(s)"))
+        #expect(FileManager.default.fileExists(atPath: pptxPath))
+    }
 }

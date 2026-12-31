@@ -45,6 +45,9 @@ public enum ToolRegistry {
         "search_files",
         "create_file",
         "create_pdf",
+        "create_docx",
+        "create_xlsx",
+        "create_pptx",
         "write_file",
         "unzip_archive",
         "copy_file",
@@ -232,6 +235,69 @@ public enum ToolRegistry {
             )
         ),
         BoyboyToolDescriptor(
+            name: "create_docx",
+            displayName: "Create Word Doc (.docx)",
+            iconName: "doc.text.fill",
+            summary: "Generates a real Microsoft Word / Pages (.docx) document from Markdown (asks for approval).",
+            requiresApproval: true,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "create_docx",
+                    description: "Create a real Microsoft Word (.docx) document natively on macOS from Markdown content (headings, bold, italic, bullet/numbered lists). Always use this tool when asked for a Word document or .docx file.",
+                    parameters: .init(
+                        properties: [
+                            "path": .init(type: "string", description: "Destination .docx file path (e.g. '~/Downloads/report.docx')."),
+                            "title": .init(type: "string", description: "Optional document title."),
+                            "content": .init(type: "string", description: "Full document body in Markdown.")
+                        ],
+                        required: ["path", "content"]
+                    )
+                )
+            )
+        ),
+        BoyboyToolDescriptor(
+            name: "create_xlsx",
+            displayName: "Create Spreadsheet (.xlsx)",
+            iconName: "tablecells",
+            summary: "Generates a real Excel / Numbers (.xlsx) workbook with styled headers and live formulas (asks for approval).",
+            requiresApproval: true,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "create_xlsx",
+                    description: "Create a real Excel (.xlsx) spreadsheet natively on macOS with styled headers, numbers, and live Excel formulas (prefix formula cells with '=', e.g. '=SUM(B2:B5)'). Always use this when asked for a spreadsheet or .xlsx file.",
+                    parameters: .init(
+                        properties: [
+                            "path": .init(type: "string", description: "Destination .xlsx file path (e.g. '~/Downloads/budget.xlsx')."),
+                            "sheet_name": .init(type: "string", description: "Optional worksheet name (defaults to 'Sheet1')."),
+                            "csv_data": .init(type: "string", description: "Table rows as CSV lines (first line is headers; formulas start with '=', e.g. 'Item,Cost\\nRent,1200\\nFood,400\\nTotal,=SUM(B2:B3)').")
+                        ],
+                        required: ["path", "csv_data"]
+                    )
+                )
+            )
+        ),
+        BoyboyToolDescriptor(
+            name: "create_pptx",
+            displayName: "Create Slides (.pptx)",
+            iconName: "rectangle.on.rectangle",
+            summary: "Generates a real widescreen 16:9 PowerPoint / Keynote (.pptx) slide deck from Markdown (asks for approval).",
+            requiresApproval: true,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "create_pptx",
+                    description: "Create a real PowerPoint / Keynote (.pptx) widescreen presentation natively on macOS. Separate slides with '---' in Markdown (e.g. '# Deck Title\\nSubtitle\\n---\\n## Slide 2\\n- Point 1\\n- Point 2'). Always use this when asked for slides or a presentation.",
+                    parameters: .init(
+                        properties: [
+                            "path": .init(type: "string", description: "Destination .pptx file path (e.g. '~/Downloads/pitch.pptx')."),
+                            "title": .init(type: "string", description: "Optional deck title."),
+                            "slides_markdown": .init(type: "string", description: "Slides written in Markdown, separated by '---' lines. Use '# Title' for slide titles and '- bullet' for bullet points.")
+                        ],
+                        required: ["path", "slides_markdown"]
+                    )
+                )
+            )
+        ),
+        BoyboyToolDescriptor(
             name: "read_skill",
             displayName: "Read Skill",
             iconName: "wand.and.stars",
@@ -390,6 +456,27 @@ public enum ToolRegistry {
                 path: args["path"]?.stringValue ?? "",
                 title: args["title"]?.stringValue,
                 content: args["content"]?.stringValue ?? "",
+                context: context
+            )
+        case "create_docx":
+            return executeCreateDocx(
+                path: args["path"]?.stringValue ?? "",
+                title: args["title"]?.stringValue,
+                content: args["content"]?.stringValue ?? "",
+                context: context
+            )
+        case "create_xlsx":
+            return executeCreateXlsx(
+                path: args["path"]?.stringValue ?? "",
+                sheetName: args["sheet_name"]?.stringValue ?? "Sheet1",
+                csvData: args["csv_data"]?.stringValue ?? "",
+                context: context
+            )
+        case "create_pptx":
+            return executeCreatePptx(
+                path: args["path"]?.stringValue ?? "",
+                title: args["title"]?.stringValue,
+                slidesMarkdown: args["slides_markdown"]?.stringValue ?? "",
                 context: context
             )
         case "read_skill":
@@ -751,6 +838,111 @@ public enum ToolRegistry {
         } catch {
             return "Error creating PDF at '\(outputURL.path)': \(error.localizedDescription)"
         }
+    }
+
+    private static func executeCreateDocx(
+        path: String,
+        title: String?,
+        content: String,
+        context: ToolExecutionContext
+    ) -> String {
+        var trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Error: Missing required argument 'path'." }
+        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "Error: Missing required argument 'content'."
+        }
+        if !trimmed.lowercased().hasSuffix(".docx") {
+            trimmed += ".docx"
+        }
+        let outputURL = resolveFlexibleURL(trimmed, context: context)
+        do {
+            let size = try OfficeDocumentGenerator.generateDocx(content: content, title: title, outputURL: outputURL)
+            let sizeStr = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+            return "Successfully created Word document at \(outputURL.path) (\(sizeStr))."
+        } catch {
+            return "Error creating Word document at '\(outputURL.path)': \(error.localizedDescription)"
+        }
+    }
+
+    private static func executeCreateXlsx(
+        path: String,
+        sheetName: String,
+        csvData: String,
+        context: ToolExecutionContext
+    ) -> String {
+        var trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Error: Missing required argument 'path'." }
+        let lines = csvData
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return "Error: Missing required argument 'csv_data'." }
+
+        if !trimmed.lowercased().hasSuffix(".xlsx") {
+            trimmed += ".xlsx"
+        }
+        let parsedRows = lines.map { parseCSVLine($0) }
+        let headers = parsedRows.first ?? []
+        let dataRows = Array(parsedRows.dropFirst())
+        let outputURL = resolveFlexibleURL(trimmed, context: context)
+
+        do {
+            let result = try OfficeDocumentGenerator.generateXlsx(
+                sheetName: sheetName,
+                headers: headers,
+                rows: dataRows,
+                outputURL: outputURL
+            )
+            let sizeStr = ByteCountFormatter.string(fromByteCount: result.fileSize, countStyle: .file)
+            return "Successfully created Excel workbook at \(outputURL.path) (\(result.rowCount) row(s), \(sizeStr))."
+        } catch {
+            return "Error creating Excel workbook at '\(outputURL.path)': \(error.localizedDescription)"
+        }
+    }
+
+    private static func executeCreatePptx(
+        path: String,
+        title: String?,
+        slidesMarkdown: String,
+        context: ToolExecutionContext
+    ) -> String {
+        var trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Error: Missing required argument 'path'." }
+        guard !slidesMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "Error: Missing required argument 'slides_markdown'."
+        }
+        if !trimmed.lowercased().hasSuffix(".pptx") {
+            trimmed += ".pptx"
+        }
+        let slides = OfficeDocumentGenerator.parseSlidesFromMarkdown(slidesMarkdown, fallbackTitle: title)
+        let outputURL = resolveFlexibleURL(trimmed, context: context)
+        do {
+            let result = try OfficeDocumentGenerator.generatePptx(slides: slides, outputURL: outputURL)
+            let sizeStr = ByteCountFormatter.string(fromByteCount: result.fileSize, countStyle: .file)
+            return "Successfully created PowerPoint presentation at \(outputURL.path) (\(result.slideCount) slide(s), \(sizeStr))."
+        } catch {
+            return "Error creating presentation at '\(outputURL.path)': \(error.localizedDescription)"
+        }
+    }
+
+    private static func parseCSVLine(_ line: String) -> [String] {
+        var fields: [String] = []
+        var current = ""
+        var inQuotes = false
+        var iterator = line.makeIterator()
+        while let ch = iterator.next() {
+            if ch == "\"" {
+                inQuotes.toggle()
+            } else if ch == "," && !inQuotes {
+                fields.append(current.trimmingCharacters(in: .whitespaces))
+                current = ""
+            } else {
+                current.append(ch)
+            }
+        }
+        fields.append(current.trimmingCharacters(in: .whitespaces))
+        return fields
     }
 
     private static func executeReadSkill(name: String, context: ToolExecutionContext) -> String {

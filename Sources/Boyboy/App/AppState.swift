@@ -522,7 +522,7 @@ public final class AppState {
 
             Rules for executing tasks reliably:
             1. ALWAYS discover exact paths first using `list_directory` or `find_files`. Never guess relative paths.
-            2. ALWAYS prefer dedicated tools (`create_pdf`, `create_file`, `unzip_archive`, `copy_file`, `write_file`, `read_file`, `list_directory`, `find_files`) over `run_shell` — they handle formatting and spaces in filenames automatically with zero shell-quoting bugs.
+            2. ALWAYS prefer dedicated tools (`create_pdf`, `create_docx`, `create_xlsx`, `create_pptx`, `create_file`, `unzip_archive`, `copy_file`, `write_file`, `read_file`, `list_directory`, `find_files`) over `run_shell` — they handle formatting and spaces in filenames automatically with zero shell-quoting bugs.
             3. If you use `run_shell`, quote paths with spaces using double quotes WITHOUT backslashes inside quotes (correct: `sips -z 1024 1024 "/tmp/out/boyboy logo.png"`).
             4. NEVER repeat the exact same failed tool call. If a tool returns an error, analyze why it failed and try a different command or tool.
             5. For macOS/SwiftUI app icons, locate `Assets.xcassets`, unzip to a temp folder with `unzip_archive`, copy the chosen PNG into `Assets.xcassets/AppIcon.appiconset/` with `copy_file`, write `Contents.json` with `write_file`, and verify with `list_directory`.
