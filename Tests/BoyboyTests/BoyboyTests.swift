@@ -486,6 +486,11 @@ struct BoyboyTests {
                     | **1** | DANGEROUS DRIVING (DGD) | 10 points, ₦50,000 fine | Dangerous or reckless driving practices endangering public safety |
                     | **2** | CAUTION SIGN VIOLATION (CSV) | 3 points, ₦3,000 fine | Failure to observe caution sign protocols |
 
+                    ## Continuation Section (No Separator)
+
+                    | 03 | OVERLOADING | 10 points, ₠₹10,000 fine | Exceeding weight limits |
+                    | 04 | SEAT BELT | 5 points, ₦2,000 fine | Failure to wear seat belts |
+
                     - Capital: Abuja
                     - Largest city: Lagos
                     """)
@@ -500,7 +505,10 @@ struct BoyboyTests {
         #expect(extracted.contains("Nigeria"))
         #expect(extracted.contains("Abuja"))
         #expect(extracted.contains("DANGEROUS DRIVING"))
+        #expect(extracted.contains("OVERLOADING"))
         #expect(!extracted.contains("**1**"))
+        #expect(!extracted.contains("| 03 |"))
+        #expect(!extracted.contains("₠₹"))
     }
 
     @Test("ToolRegistry creates real .docx, .xlsx (with live formulas), and .pptx files natively")

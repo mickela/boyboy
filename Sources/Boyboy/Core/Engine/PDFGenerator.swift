@@ -40,6 +40,7 @@ public enum PDFGenerator {
         let normalizedBody = bodyMarkdown
             .replacingOccurrences(of: "\\n", with: "\n")
             .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "₠₹", with: "₦")
         let blocks = parseBlocksWithTables(normalizedBody)
 
         try FileManager.default.createDirectory(
@@ -598,8 +599,9 @@ public enum PDFGenerator {
         let footerFont = NSFont(name: "AvenirNext-Regular", size: 8.5) ?? NSFont.systemFont(ofSize: 8.5)
         let footerColor = NSColor(calibratedWhite: 0.48, alpha: 1.0)
 
+        let footerTitle = title.count > 54 ? (String(title.prefix(53)) + "…") : title
         let leftAttr = NSAttributedString(
-            string: String(title.prefix(64)),
+            string: footerTitle,
             attributes: [.font: footerFont, .foregroundColor: footerColor]
         )
         drawSingleFrame(leftAttr, in: CGRect(x: marginX, y: 17, width: 320, height: 16), context: ctx)
@@ -744,20 +746,48 @@ public enum PDFGenerator {
             buffer = []
         }
 
+        var lastTableHeaders: [String] = []
+
         while i < lines.count {
             let line = lines[i].trimmingCharacters(in: .whitespaces)
+            // Case 1: Standard Markdown table with |---| separator line
             if line.contains("|"),
                i + 1 < lines.count,
                isTableSeparator(lines[i + 1].trimmingCharacters(in: .whitespaces)) {
                 flushBuffer()
                 let headers = splitTableRow(line)
+                lastTableHeaders = headers
                 i += 2
                 var rows: [[String]] = []
                 while i < lines.count {
                     let rowLine = lines[i].trimmingCharacters(in: .whitespaces)
                     guard rowLine.contains("|") && !rowLine.isEmpty else { break }
+                    if isTableSeparator(rowLine) { i += 1; continue }
                     rows.append(splitTableRow(rowLine))
                     i += 1
+                }
+                result.append(.table(headers: headers, rows: rows))
+            }
+            // Case 2: Continuation / headerless pipe table (2+ consecutive | ... | lines)
+            else if isPipeTableRow(line),
+                    i + 1 < lines.count,
+                    isPipeTableRow(lines[i + 1].trimmingCharacters(in: .whitespaces)) {
+                flushBuffer()
+                var rows: [[String]] = []
+                while i < lines.count {
+                    let rowLine = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard isPipeTableRow(rowLine) else { break }
+                    if isTableSeparator(rowLine) { i += 1; continue }
+                    rows.append(splitTableRow(rowLine))
+                    i += 1
+                }
+                let colCount = rows.map(\.count).max() ?? 1
+                let headers: [String]
+                if lastTableHeaders.count == colCount {
+                    headers = lastTableHeaders
+                } else {
+                    headers = rows.first ?? []
+                    if !rows.isEmpty { rows.removeFirst() }
                 }
                 result.append(.table(headers: headers, rows: rows))
             } else {
@@ -767,6 +797,12 @@ public enum PDFGenerator {
         }
         flushBuffer()
         return result
+    }
+
+    private static func isPipeTableRow(_ line: String) -> Bool {
+        guard !line.isEmpty else { return false }
+        let pipeCount = line.filter { $0 == "|" }.count
+        return pipeCount >= 2 && (line.hasPrefix("|") || line.hasSuffix("|"))
     }
 
     private static func isTableSeparator(_ line: String) -> Bool {
