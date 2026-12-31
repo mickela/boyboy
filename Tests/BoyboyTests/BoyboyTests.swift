@@ -459,4 +459,33 @@ struct BoyboyTests {
         #expect(tw?.scope == .global)
         #expect(tw?.body == "Custom Tailwind body")
     }
+
+    @Test("ToolRegistry create_pdf generates a valid readable PDF file natively on macOS")
+    func toolRegistryCreatePDF() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("boyboy-pdf-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let ctx = ToolExecutionContext(projectFolderPath: tmpDir.path)
+        let pdfPath = "\(tmpDir.path)/nigeria.pdf"
+
+        let result = await ToolRegistry.execute(
+            call: OllamaToolCall(function: .init(
+                name: "create_pdf",
+                arguments: [
+                    "path": .string(pdfPath),
+                    "title": .string("Nigeria Overview"),
+                    "content": .string("## Geography & Culture\n\nNigeria is the most populous country in **Africa**.\n\n- Capital: Abuja\n- Largest city: Lagos")
+                ]
+            )),
+            context: ctx
+        )
+
+        #expect(result.contains("Successfully created PDF"))
+        #expect(FileManager.default.fileExists(atPath: pdfPath))
+        let extracted = DocumentExtractor.extractText(from: URL(fileURLWithPath: pdfPath)) ?? ""
+        #expect(extracted.contains("Nigeria"))
+        #expect(extracted.contains("Abuja"))
+    }
 }

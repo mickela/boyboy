@@ -44,6 +44,7 @@ public enum ToolRegistry {
         "read_file",
         "search_files",
         "create_file",
+        "create_pdf",
         "write_file",
         "unzip_archive",
         "copy_file",
@@ -210,6 +211,27 @@ public enum ToolRegistry {
             )
         ),
         BoyboyToolDescriptor(
+            name: "create_pdf",
+            displayName: "Create PDF",
+            iconName: "doc.richtext",
+            summary: "Generates a real, formatted PDF document (.pdf) from Markdown or HTML natively on macOS (asks for approval).",
+            requiresApproval: true,
+            definition: OllamaToolDefinition(
+                function: .init(
+                    name: "create_pdf",
+                    description: "Create a real, formatted PDF document (.pdf) on disk from Markdown or HTML content natively on macOS. Always use this tool when the user asks to create a PDF.",
+                    parameters: .init(
+                        properties: [
+                            "path": .init(type: "string", description: "Destination .pdf file path (e.g. '~/Downloads/nigeria.pdf' or 'report.pdf')."),
+                            "title": .init(type: "string", description: "Optional document title displayed at the top of the PDF."),
+                            "content": .init(type: "string", description: "The full document content in Markdown (headings, bullets, bold text) or HTML.")
+                        ],
+                        required: ["path", "content"]
+                    )
+                )
+            )
+        ),
+        BoyboyToolDescriptor(
             name: "read_skill",
             displayName: "Read Skill",
             iconName: "wand.and.stars",
@@ -361,6 +383,13 @@ public enum ToolRegistry {
                 path: args["path"]?.stringValue ?? "",
                 content: args["content"]?.stringValue ?? "",
                 overwrite: args["overwrite"]?.boolValue ?? false,
+                context: context
+            )
+        case "create_pdf":
+            return await executeCreatePDF(
+                path: args["path"]?.stringValue ?? "",
+                title: args["title"]?.stringValue,
+                content: args["content"]?.stringValue ?? "",
                 context: context
             )
         case "read_skill":
@@ -695,6 +724,32 @@ public enum ToolRegistry {
             return "Successfully created file at \(fileURL.path) (\(content.count) characters)."
         } catch {
             return "Error creating file '\(fileURL.path)': \(error.localizedDescription)"
+        }
+    }
+
+    private static func executeCreatePDF(
+        path: String,
+        title: String?,
+        content: String,
+        context: ToolExecutionContext
+    ) async -> String {
+        var trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Error: Missing required argument 'path'." }
+        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "Error: Missing required argument 'content'."
+        }
+        if !trimmed.lowercased().hasSuffix(".pdf") {
+            trimmed += ".pdf"
+        }
+        let outputURL = resolveFlexibleURL(trimmed, context: context)
+        do {
+            let result = try await MainActor.run {
+                try PDFGenerator.generatePDF(content: content, title: title, outputURL: outputURL)
+            }
+            let sizeStr = ByteCountFormatter.string(fromByteCount: result.fileSize, countStyle: .file)
+            return "Successfully created PDF at \(outputURL.path) (\(result.pageCount) page(s), \(sizeStr))."
+        } catch {
+            return "Error creating PDF at '\(outputURL.path)': \(error.localizedDescription)"
         }
     }
 

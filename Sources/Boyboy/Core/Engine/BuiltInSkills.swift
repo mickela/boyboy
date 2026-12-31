@@ -67,8 +67,8 @@ public enum BuiltInSkills {
            - Keep `.pptx` slides scannable (max 5–6 concise bullets per slide, generous whitespace, high contrast).
 
         ## macOS Generation Toolchain
-        - **Python (`python3`)**: Prefer `openpyxl` (`.xlsx`), `python-docx` (`.docx`), `python-pptx` (`.pptx`), and `reportlab` or `weasyprint` (`.pdf`). Check installed packages before running scripts.
-        - **HTML → PDF**: When building visually rich reports or invoices, generate clean self-contained HTML+CSS via `create_file` and convert to PDF if a CLI converter (e.g., `weasyprint`, Chrome headless, or macOS tools) is available.
+        - **Native PDF (`create_pdf`)**: Always use Boyboy's built-in `create_pdf(path, title, content)` tool to generate real, cleanly formatted `.pdf` documents directly from Markdown or HTML—no Python packages or external converters required!
+        - **Python (`python3`)**: Prefer `openpyxl` (`.xlsx`), `python-docx` (`.docx`), and `python-pptx` (`.pptx`) for Office formats. Check installed packages before running scripts.
         - **Native macOS `textutil`**: Useful for quick `.rtf` / `.docx` / `.html` conversions.
 
         ## Verification Before Finishing
