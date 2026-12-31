@@ -476,7 +476,19 @@ struct BoyboyTests {
                 arguments: [
                     "path": .string(pdfPath),
                     "title": .string("Nigeria Overview"),
-                    "content": .string("## Geography & Culture\n\nNigeria is the most populous country in **Africa**.\n\n- Capital: Abuja\n- Largest city: Lagos")
+                    "content": .string("""
+                    ## Geography & Culture
+
+                    Nigeria is the most populous country in **Africa**.
+
+                    | S/NO | OFFENCE | PENALTY | DESCRIPTION |
+                    |---|---|---|---|
+                    | **1** | DANGEROUS DRIVING (DGD) | 10 points, ₦50,000 fine | Dangerous or reckless driving practices endangering public safety |
+                    | **2** | CAUTION SIGN VIOLATION (CSV) | 3 points, ₦3,000 fine | Failure to observe caution sign protocols |
+
+                    - Capital: Abuja
+                    - Largest city: Lagos
+                    """)
                 ]
             )),
             context: ctx
@@ -487,6 +499,8 @@ struct BoyboyTests {
         let extracted = DocumentExtractor.extractText(from: URL(fileURLWithPath: pdfPath)) ?? ""
         #expect(extracted.contains("Nigeria"))
         #expect(extracted.contains("Abuja"))
+        #expect(extracted.contains("DANGEROUS DRIVING"))
+        #expect(!extracted.contains("**1**"))
     }
 
     @Test("ToolRegistry creates real .docx, .xlsx (with live formulas), and .pptx files natively")
